@@ -67,9 +67,9 @@ final class UuidV1Factory implements TimeBasedUuidFactory
     }
 
     /**
-     * @param Nic | int<0, 281474976710655> | non-empty-string | null $node A
-     *     48-bit integer or hexadecimal string representing the hardware
-     *     address of the machine where this identifier was generated
+     * @param Nic | int<0, 281474976710655> | non-empty-string | null $node The
+     *     hardware address of the machine where this identifier was generated,
+     *     as a 48-bit integer, a hexadecimal string, or a NIC that provides it
      * @param int | null $clockSequence A number used to help avoid duplicates
      *     that could arise when the clock is set backwards in time or the node
      *     ID changes; we take the modulo of this integer divided by 16,384,

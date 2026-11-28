@@ -68,9 +68,9 @@ final class UuidV6Factory implements TimeBasedUuidFactory
     }
 
     /**
-     * @param int<0, 281474976710655> | non-empty-string | null $node A 48-bit
-     *     integer or hexadecimal string representing the hardware address of
-     *     the machine where this identifier was generated
+     * @param Nic | int<0, 281474976710655> | non-empty-string | null $node The
+     *     hardware address of the machine where this identifier was generated,
+     *     as a 48-bit integer, a hexadecimal string, or a NIC that provides it
      * @param int | null $clockSequence A number used to help avoid duplicates
      *     that could arise when the clock is set backwards in time or the node
      *     ID changes; we take the modulo of this integer divided by 16,384,
@@ -82,11 +82,18 @@ final class UuidV6Factory implements TimeBasedUuidFactory
      */
     #[Override]
     public function create(
-        int | string | null $node = null,
+        Nic | int | string | null $node = null,
         ?int $clockSequence = null,
         ?DateTimeInterface $dateTime = null,
     ): UuidV6 {
-        $node = $node === null ? $this->nic->address() : (new StaticNic($node))->address();
+        if ($node === null) {
+            $node = $this->nic->address();
+        } elseif ($node instanceof Nic) {
+            $node = $node->address();
+        } else {
+            $node = (new StaticNic($node))->address();
+        }
+
         $dateTime = $dateTime ?? $this->clock->now();
 
         // Use modular arithmetic to roll over the sequence value at mod 0x4000

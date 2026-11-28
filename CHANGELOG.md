@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Added
+
+- `Ramsey\Identifier\Uuid\UuidV6Factory::create()` accepts a `Ramsey\Identifier\Service\Nic\Nic` for `$node` and uses the address it returns.
+
 ### Changed
 
 - **Breaking:** The value of each `Ramsey\Identifier\Uuid\NamespaceId` case is the namespace's 16 bytes, so `NamespaceId::Dns->value` is a string of bytes and `NamespaceId::tryFrom()` takes bytes, not a UUID string.

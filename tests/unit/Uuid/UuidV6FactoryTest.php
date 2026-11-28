@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Service\Clock\ClockSequence;
 use Ramsey\Identifier\Service\Clock\FrozenClock;
 use Ramsey\Identifier\Service\Clock\FrozenClockSequence;
 use Ramsey\Identifier\Service\Nic\Nic;
@@ -51,6 +52,36 @@ class UuidV6FactoryTest extends TestCase
         $uuid = $this->factory->create(node: '3c1239b4f540');
 
         $this->assertSame('3d1239b4f540', substr($uuid->toString(), -12));
+    }
+
+    public function testCreateWithIntNode(): void
+    {
+        $uuid = $this->factory->create(node: 66048975238464);
+
+        $this->assertSame('3d1239b4f540', substr($uuid->toString(), -12));
+    }
+
+    public function testCreateWithNicNode(): void
+    {
+        $uuid = $this->factory->create(node: new StaticNic('3c1239b4f540'));
+
+        $this->assertSame('3d1239b4f540', substr($uuid->toString(), -12));
+    }
+
+    public function testCreateWithNicNodeUsesItsAddressInPlaceOfTheFactoryNic(): void
+    {
+        $dateTime = new DateTimeImmutable('2022-09-25 17:32:12');
+
+        $factoryNic = $this->mockery(Nic::class);
+        $factoryNic->expects('address')->never();
+
+        $sequence = $this->mockery(ClockSequence::class);
+        $sequence->expects('next')->with('3d1239b4f540', $dateTime)->andReturn(0x3321);
+
+        $factory = new UuidV6Factory(nic: $factoryNic, sequence: $sequence);
+        $uuid = $factory->create(node: new StaticNic('3c1239b4f540'), dateTime: $dateTime);
+
+        $this->assertSame('1ed3cf7f-d24f-6600-b321-3d1239b4f540', $uuid->toString());
     }
 
     public function testCreateWithDateTime(): void
