@@ -232,9 +232,7 @@ final class UuidFactory implements UuidFactoryInterface
      */
     public function v3(NamespaceId | Uuid | string $namespace, string $name): UuidV3
     {
-        if ($namespace instanceof NamespaceId) {
-            $namespace = $namespace->uuid();
-        } elseif (!$namespace instanceof Uuid) {
+        if (is_string($namespace)) {
             $namespace = match (strlen($namespace)) {
                 Format::String->value => $this->createFromString($namespace),
                 Format::Hex->value => $this->createFromHexadecimal($namespace),
@@ -266,9 +264,7 @@ final class UuidFactory implements UuidFactoryInterface
      */
     public function v5(NamespaceId | Uuid | string $namespace, string $name): UuidV5
     {
-        if ($namespace instanceof NamespaceId) {
-            $namespace = $namespace->uuid();
-        } elseif (!$namespace instanceof Uuid) {
+        if (is_string($namespace)) {
             $namespace = match (strlen($namespace)) {
                 Format::String->value => $this->createFromString($namespace),
                 Format::Hex->value => $this->createFromHexadecimal($namespace),

@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\MicrosoftGuid;
+use Ramsey\Identifier\Uuid\NamespaceId;
 use Ramsey\Identifier\Uuid\UntypedUuid;
 use Ramsey\Identifier\Uuid\UuidV4Factory;
 use Ramsey\Identifier\Uuid\UuidV5Factory;
@@ -44,6 +45,27 @@ class UuidV5FactoryTest extends TestCase
         $uuid = $this->factory->create($namespace, 'name');
 
         $this->assertSame('2545aff5-2ee6-532e-a3e5-68362830e9eb', $uuid->toString());
+    }
+
+    public function testCreateWithANamespaceId(): void
+    {
+        // The version 5 UUID of RFC 9562 appendix A.4.
+        $uuid = $this->factory->create(NamespaceId::Dns, 'www.example.com');
+
+        $this->assertSame('2ed6657d-e927-568b-95e1-2665a8aea6a2', $uuid->toString());
+    }
+
+    #[TestWith([NamespaceId::CborPen])]
+    #[TestWith([NamespaceId::Dns])]
+    #[TestWith([NamespaceId::Oid])]
+    #[TestWith([NamespaceId::Url])]
+    #[TestWith([NamespaceId::X500])]
+    public function testCreateWithANamespaceIdMatchesItsUuid(NamespaceId $namespace): void
+    {
+        $this->assertSame(
+            $this->factory->create($namespace->uuid(), 'name')->toString(),
+            $this->factory->create($namespace, 'name')->toString(),
+        );
     }
 
     public function testCreateWithoutNamespaceThrowsException(): void

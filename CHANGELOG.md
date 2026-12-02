@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ### Added
 
 - `Ramsey\Identifier\Uuid\UuidV6Factory::create()` accepts a `Ramsey\Identifier\Service\Nic\Nic` for `$node` and uses the address it returns.
+- `Ramsey\Identifier\Uuid\UuidV3Factory::create()` and `Ramsey\Identifier\Uuid\UuidV5Factory::create()` accept a `Ramsey\Identifier\Uuid\NamespaceId` for `$namespace`.
 
 ### Changed
 

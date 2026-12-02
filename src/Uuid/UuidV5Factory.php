@@ -43,10 +43,15 @@ final class UuidV5Factory implements UuidFactoryInterface
     use StandardFactory;
 
     /**
+     * @param NamespaceId | Uuid | null $namespace The UUID namespace to use
+     *     when creating this version 5 identifier; it cannot be null
+     * @param string | null $name The name used to create the version 5
+     *     identifier in the given namespace; it cannot be null
+     *
      * @throws InvalidArgument
      */
     #[Override]
-    public function create(?Uuid $namespace = null, ?string $name = null): UuidV5
+    public function create(NamespaceId | Uuid | null $namespace = null, ?string $name = null): UuidV5
     {
         if ($namespace === null) {
             throw new InvalidArgument('When creating version 5 UUIDs, the namespace cannot be null');
@@ -56,7 +61,11 @@ final class UuidV5Factory implements UuidFactoryInterface
             throw new InvalidArgument('When creating version 5 UUIDs, the name cannot be null');
         }
 
-        return UuidV5::fromRawBytes(substr(hash('sha1', Binary::getNetworkBytes($namespace) . $name, true), 0, 16));
+        $namespaceBytes = $namespace instanceof NamespaceId
+            ? $namespace->value
+            : Binary::getNetworkBytes($namespace);
+
+        return UuidV5::fromRawBytes(substr(hash('sha1', $namespaceBytes . $name, true), 0, 16));
     }
 
     /**
