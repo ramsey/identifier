@@ -19,6 +19,7 @@ use Ramsey\Test\Identifier\TestCase;
 use function bin2hex;
 use function sprintf;
 use function str_repeat;
+use function unpack;
 
 class TimeTest extends TestCase
 {
@@ -32,6 +33,15 @@ class TimeTest extends TestCase
             $bytes,
             sprintf('Expected "%s", received "%s"', bin2hex($expectedBytes), bin2hex($bytes)),
         );
+    }
+
+    #[DataProvider('timeBytesForGregorianEpochProvider')]
+    public function testGetIntervalsSinceGregorianEpoch(DateTimeInterface $dateTime, string $expectedBytes): void
+    {
+        /** @var array{1: int} $expected */
+        $expected = unpack('J', $expectedBytes);
+
+        $this->assertSame($expected[1], Time::getIntervalsSinceGregorianEpoch($dateTime));
     }
 
     /**
@@ -106,6 +116,30 @@ class TimeTest extends TestCase
         );
 
         Time::getTimeBytesForGregorianEpoch($dateTime);
+    }
+
+    public function testGetIntervalsSinceGregorianEpochThrowsExceptionForEarlyDate(): void
+    {
+        $dateTime = new DateTimeImmutable('1582-10-14 23:59:59.999999');
+
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage(
+            'The date is earlier than the minimum value allowed for Gregorian time UUIDs: 1582-10-14 23:59:59.999999',
+        );
+
+        Time::getIntervalsSinceGregorianEpoch($dateTime);
+    }
+
+    public function testGetIntervalsSinceGregorianEpochThrowsExceptionForOutOfBoundsDate(): void
+    {
+        $dateTime = new DateTimeImmutable('5236-03-31 21:21:00.684698');
+
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage(
+            'The date exceeds the maximum value allowed for Gregorian time UUIDs: 5236-03-31 21:21:00.684698',
+        );
+
+        Time::getIntervalsSinceGregorianEpoch($dateTime);
     }
 
     #[TestWith(['@103072857661'])]

@@ -105,6 +105,23 @@ final class Time
      */
     public static function getTimeBytesForGregorianEpoch(DateTimeInterface $dateTime): string
     {
+        /** @var non-empty-string */
+        return pack('J', self::getIntervalsSinceGregorianEpoch($dateTime));
+    }
+
+    /**
+     * Returns a count of 100-nanosecond intervals since the Gregorian epoch
+     *
+     * The Gregorian epoch starts at 1582-10-15 00:00:00. The count fits in 60
+     * bits.
+     *
+     * @param DateTimeInterface $dateTime The date-time for which to count the
+     *     100-nanosecond intervals since the Gregorian epoch
+     *
+     * @throws InvalidArgument
+     */
+    public static function getIntervalsSinceGregorianEpoch(DateTimeInterface $dateTime): int
+    {
         $timestamp = $dateTime->getTimestamp();
 
         if ($timestamp < -intdiv(self::GREGORIAN_OFFSET, self::INTERVALS_PER_SECOND)) {
@@ -131,8 +148,7 @@ final class Time
             throw self::exceedsMaximum($dateTime);
         }
 
-        /** @var non-empty-string */
-        return pack('J', $intervals);
+        return $intervals;
     }
 
     private static function exceedsMaximum(DateTimeInterface $dateTime): InvalidArgument
