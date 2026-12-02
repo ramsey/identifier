@@ -108,7 +108,10 @@ final class Time
         $timestamp = $dateTime->getTimestamp();
 
         if ($timestamp < -intdiv(self::GREGORIAN_OFFSET, self::INTERVALS_PER_SECOND)) {
-            throw new InvalidArgument('Unable to get bytes for a timestamp earlier than the Gregorian epoch');
+            throw new InvalidArgument(sprintf(
+                'The date is earlier than the minimum value allowed for Gregorian time UUIDs: %s',
+                $dateTime->format('Y-m-d H:i:s.u P'),
+            ));
         }
 
         // Test the range before multiplying, so the multiplication stays within

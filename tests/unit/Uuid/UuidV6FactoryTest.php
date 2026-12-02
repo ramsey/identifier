@@ -164,7 +164,9 @@ class UuidV6FactoryTest extends TestCase
         $dateTime = new DateTimeImmutable('1582-10-14 23:59:59.999999');
 
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage('Unable to get bytes for a timestamp earlier than the Gregorian epoch');
+        $this->expectExceptionMessage(
+            'The date is earlier than the minimum value allowed for Gregorian time UUIDs: 1582-10-14 23:59:59.999999',
+        );
 
         $this->factory->createFromDateTime($dateTime);
     }

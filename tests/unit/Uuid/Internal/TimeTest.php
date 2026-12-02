@@ -76,7 +76,22 @@ class TimeTest extends TestCase
         $dateTime = new DateTimeImmutable('1582-10-14 23:59:59.999999');
 
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage('Unable to get bytes for a timestamp earlier than the Gregorian epoch');
+        $this->expectExceptionMessage(
+            'The date is earlier than the minimum value allowed for Gregorian time UUIDs: 1582-10-14 23:59:59.999999',
+        );
+
+        Time::getTimeBytesForGregorianEpoch($dateTime);
+    }
+
+    public function testGetTimeBytesForGregorianEpochNamesTheEarlyDateWithItsOffset(): void
+    {
+        $dateTime = new DateTimeImmutable('1582-10-14 19:59:59.999999 -04:00');
+
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage(
+            'The date is earlier than the minimum value allowed for Gregorian time UUIDs: '
+            . '1582-10-14 19:59:59.999999 -04:00',
+        );
 
         Time::getTimeBytesForGregorianEpoch($dateTime);
     }
