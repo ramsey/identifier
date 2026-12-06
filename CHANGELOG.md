@@ -20,6 +20,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 - **Breaking:** Remove the constant `Ramsey\Identifier\Snowflake\Epoch::ISO_EXTENDED_FORMAT`. Use `DateTimeInterface::RFC3339_EXTENDED`.
 
+### Fixed
+
+- Creating a version 1, 2, or 6 UUID from a date before 1582-10-15 00:00:00 UTC throws `InvalidArgument` with a message that names the date.
+
 ## [0.2.0] - 2026-11-24
 
 ### Added
