@@ -153,6 +153,17 @@ class TimeTest extends TestCase
         Time::getTimeBytesForGregorianEpoch(new DateTimeImmutable($dateTime));
     }
 
+    #[TestWith(['@103072857661'])]
+    #[TestWith(['@1000000000000'])]
+    #[TestWith(['@9223372036854775'])]
+    public function testGetIntervalsSinceGregorianEpochThrowsExceptionForDateFarAfterMaximum(string $dateTime): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('The date exceeds the maximum value allowed for Gregorian time UUIDs');
+
+        Time::getIntervalsSinceGregorianEpoch(new DateTimeImmutable($dateTime));
+    }
+
     /**
      * @param non-empty-string $uuid
      */
