@@ -26,6 +26,7 @@ declare(strict_types=1);
 namespace Ramsey\Identifier\Snowflake;
 
 use Brick\Math\BigInteger;
+use DateTimeImmutable;
 use DateTimeInterface;
 use Override;
 use Psr\Clock\ClockInterface as Clock;
@@ -37,6 +38,7 @@ use Ramsey\Identifier\Snowflake\Internal\StandardFactory;
 use Ramsey\Identifier\Snowflake\Internal\Time;
 use Ramsey\Identifier\SnowflakeFactory;
 
+use function max;
 use function sprintf;
 
 /**
@@ -53,11 +55,19 @@ final class InstagramSnowflakeFactory implements SnowflakeFactory
     private const int TIMESTAMP_BIT_SHIFTS = 23;
 
     /**
-     * We increase this value each time our clock sequence rolls over and add
-     * the value to the milliseconds to ensure the values are monotonically
-     * increasing
+     * The time given for the last Snowflake, in milliseconds from the epoch
      */
-    private int $clockSequenceCounter = 0;
+    private int $lastMilliseconds = 0;
+
+    /**
+     * The timestamp of the last Snowflake, in milliseconds from the epoch, or
+     * one more when that Snowflake had the largest sequence value
+     *
+     * The timestamp moves ahead of the time when the sequence value rolls
+     * over, so that the values are monotonically increasing. It stays there
+     * until the time passes it.
+     */
+    private int $timestamp = 0;
 
     /**
      * For performance, we'll prepare the shared ID bits and store them for
@@ -134,19 +144,34 @@ final class InstagramSnowflakeFactory implements SnowflakeFactory
             );
         }
 
+        // The timestamp returns to the time once the time passes it. A time
+        // earlier than the one given before it is used as given.
+        $this->timestamp = $milliseconds < $this->lastMilliseconds
+            ? $milliseconds
+            : max($milliseconds, $this->timestamp);
+
+        $this->lastMilliseconds = $milliseconds;
+
+        // The sequence counts the Snowflakes of the timestamp's millisecond,
+        // which is later than the date-time's when the timestamp is ahead.
+        if ($this->timestamp !== $milliseconds) {
+            $dateTime = DateTimeImmutable::createFromInterface($dateTime)->modify(sprintf(
+                '+%d milliseconds',
+                $this->timestamp - $milliseconds,
+            ));
+        }
+
         // Use modular arithmetic to roll over the sequence value at mod 0x0400
         // (1024).
         $sequence = $this->sequence->next((string) $this->shardId, $dateTime) % 0x0400;
 
-        // Increase the milliseconds by the current value of the clock sequence
-        // counter.
-        $milliseconds += $this->clockSequenceCounter;
+        $milliseconds = $this->timestamp;
         $millisecondsShifted = $milliseconds << self::TIMESTAMP_BIT_SHIFTS;
 
-        // If the sequence is currently 0x03ff (1023), bump the clock sequence
-        // counter, since we're rolling over.
+        // If the sequence is currently 0x03ff (1023), move the timestamp ahead
+        // for the Snowflakes that follow, since we're rolling over.
         if ($sequence === 0x03ff) {
-            $this->clockSequenceCounter++;
+            $this->timestamp++;
         }
 
         if ($millisecondsShifted > $milliseconds) {

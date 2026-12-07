@@ -5,14 +5,18 @@ declare(strict_types=1);
 namespace Ramsey\Test\Identifier\Snowflake;
 
 use DateTimeImmutable;
+use DateTimeInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Service\Clock\ClockSequence;
 use Ramsey\Identifier\Service\Clock\FrozenClock;
 use Ramsey\Identifier\Service\Clock\FrozenClockSequence;
 use Ramsey\Identifier\Snowflake\Epoch;
 use Ramsey\Identifier\Snowflake\TwitterSnowflakeFactory;
 use Ramsey\Test\Identifier\TestCase;
 
+use function array_map;
+use function count;
 use function sprintf;
 
 class TwitterSnowflakeFactoryTest extends TestCase
@@ -312,5 +316,77 @@ class TwitterSnowflakeFactoryTest extends TestCase
 
         // @phpstan-ignore argument.type (the factory must refuse an identifier its annotation forbids)
         new TwitterSnowflakeFactory(-1);
+    }
+
+    public function testCreateFromDateTimeReturnsToTheTimeOnceItPassesTheTimestamp(): void
+    {
+        $time = new DateTimeImmutable('2022-09-25 17:32:12.345');
+        $oneLater = new DateTimeImmutable('2022-09-25 17:32:12.346');
+        $twoLater = new DateTimeImmutable('2022-09-25 17:32:12.347');
+        $milliseconds = 1664127132345 - Epoch::Twitter->value;
+
+        /** @var list<DateTimeInterface | null> $asked */
+        $asked = [];
+        $sequence = $this->mockery(ClockSequence::class);
+        $sequence
+            ->expects('next')
+            ->times(5)
+            ->andReturnUsing(
+                function (?string $state, ?DateTimeInterface $dateTime) use (&$asked): int {
+                    $asked[] = $dateTime;
+
+                    return [0x0fff, 3, 4, 5, 6][count($asked) - 1];
+                },
+            );
+
+        $factory = new TwitterSnowflakeFactory(0, sequence: $sequence);
+
+        // The largest sequence value moves the timestamp one millisecond ahead
+        // for the Snowflakes that follow.
+        $this->assertSame($milliseconds << 22 | 0x0fff, $factory->createFromDateTime($time)->toInteger());
+        $this->assertSame($milliseconds + 1 << 22 | 3, $factory->createFromDateTime($time)->toInteger());
+
+        // The time has reached the timestamp and has not passed it.
+        $this->assertSame($milliseconds + 1 << 22 | 4, $factory->createFromDateTime($oneLater)->toInteger());
+
+        // The time has passed the timestamp.
+        $this->assertSame($milliseconds + 2 << 22 | 5, $factory->createFromDateTime($twoLater)->toInteger());
+
+        // A time earlier than the one before it is used as given.
+        $this->assertSame($milliseconds + 1 << 22 | 6, $factory->createFromDateTime($oneLater)->toInteger());
+
+        // The sequence is asked for the millisecond of each timestamp.
+        $this->assertSame($time, $asked[0]);
+        $this->assertSame(
+            ['12.345', '12.346', '12.346', '12.347', '12.346'],
+            array_map(static fn (?DateTimeInterface $dateTime): ?string => $dateTime?->format('s.v'), $asked),
+        );
+        $this->assertSame($oneLater, $asked[2]);
+        $this->assertSame($twoLater, $asked[3]);
+        $this->assertSame($oneLater, $asked[4]);
+    }
+
+    public function testCreateFromDateTimeUsesOnlyTheBitsOfTheSequenceValue(): void
+    {
+        $dateTime = new DateTimeImmutable('2022-09-25 17:32:12.345');
+        $expected = new TwitterSnowflakeFactory(0, sequence: new FrozenClockSequence(3));
+        $factory = new TwitterSnowflakeFactory(0, sequence: new FrozenClockSequence(0x1003));
+
+        $this->assertSame(
+            $expected->createFromDateTime($dateTime)->toInteger(),
+            $factory->createFromDateTime($dateTime)->toInteger(),
+        );
+    }
+
+    public function testCreateFromDateTimeRefusesATimestampPastTheLatestMillisecond(): void
+    {
+        $latest = new DateTimeImmutable('2080-07-10 17:30:30.208');
+        $factory = new TwitterSnowflakeFactory(0, sequence: new FrozenClockSequence(0x0fff));
+        $factory->createFromDateTime($latest);
+
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('Invalid Snowflake');
+
+        $factory->createFromDateTime($latest);
     }
 }

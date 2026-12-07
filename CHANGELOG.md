@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 - Creating a version 1, 2, or 6 UUID from a date before 1582-10-15 00:00:00 UTC throws `InvalidArgument` with a message that names the date.
 - The constructors of `Ramsey\Identifier\Snowflake\TwitterSnowflakeFactory`, `GenericSnowflakeFactory`, `DiscordSnowflakeFactory`, and `InstagramSnowflakeFactory` throw `InvalidArgument` for a negative machine, node, worker, process, or shard identifier.
+- The timestamp of a Snowflake from `TwitterSnowflakeFactory`, `GenericSnowflakeFactory`, `DiscordSnowflakeFactory`, or `InstagramSnowflakeFactory` moves ahead of the time only when the sequence value of a millisecond rolls over, and returns to the time once the time passes it.
 
 ## [0.2.0] - 2026-11-24
 
