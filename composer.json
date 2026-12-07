@@ -24,6 +24,7 @@
         "psr/simple-cache": "^1.0 || ^2.0 || ^3.0"
     },
     "require-dev": {
+        "ext-gmp": "*",
         "captainhook/plugin-composer": "^5.3.3",
         "ergebnis/composer-normalize": "^2.58",
         "hamcrest/hamcrest-php": "^3.0",
@@ -44,6 +45,7 @@
         "identifier/identifier-implementation": "*"
     },
     "suggest": {
+        "ext-gmp": "To convert identifiers to and from integers and ULID strings faster",
         "psr/simple-cache-implementation": "To cache the system node (MAC address) for faster lookup"
     },
     "minimum-stability": "dev",
