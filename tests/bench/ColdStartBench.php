@@ -8,7 +8,6 @@ use PhpBench\Attributes\Iterations;
 use PhpBench\Attributes\OutputTimeUnit;
 use PhpBench\Attributes\Revs;
 use PhpBench\Attributes\Warmup;
-use Ramsey\Bench\Identifier\Support\Fixtures;
 use Ramsey\Identifier\Snowflake\TwitterSnowflakeFactory;
 use Ramsey\Identifier\Ulid\UlidFactory;
 use Ramsey\Identifier\Uuid\MicrosoftGuidFactory;
@@ -37,6 +36,12 @@ use Ramsey\Identifier\Uuid\UuidV8Factory;
 final class ColdStartBench
 {
     private const string NAME = 'example.com';
+
+    /**
+     * The 16 bytes of the UUID 01234567-89ab-8def-8123-456789abcdef, written
+     * here so that the subject loads no class but those of the package
+     */
+    private const string V8_BYTES = "\x01\x23\x45\x67\x89\xab\x8d\xef\x81\x23\x45\x67\x89\xab\xcd\xef";
 
     public function benchGeneralFactoryAndV7(): void
     {
@@ -80,7 +85,7 @@ final class ColdStartBench
 
     public function benchV8(): void
     {
-        (new UuidV8Factory())->create(Fixtures::bytes(Fixtures::UUID_V8));
+        (new UuidV8Factory())->create(self::V8_BYTES);
     }
 
     public function benchMicrosoftGuid(): void
