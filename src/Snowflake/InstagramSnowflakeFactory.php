@@ -28,6 +28,7 @@ namespace Ramsey\Identifier\Snowflake;
 use Brick\Math\BigInteger;
 use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 use Override;
 use Psr\Clock\ClockInterface as Clock;
 use Ramsey\Identifier\Exception\InvalidArgument;
@@ -155,10 +156,9 @@ final class InstagramSnowflakeFactory implements SnowflakeFactory
         // The sequence counts the Snowflakes of the timestamp's millisecond,
         // which is later than the date-time's when the timestamp is ahead.
         if ($this->timestamp !== $milliseconds) {
-            $dateTime = DateTimeImmutable::createFromInterface($dateTime)->modify(sprintf(
-                '+%d milliseconds',
-                $this->timestamp - $milliseconds,
-            ));
+            $dateTime = DateTimeImmutable::createFromInterface($dateTime)
+                ->setTimezone(new DateTimeZone('UTC'))
+                ->modify(sprintf('+%d milliseconds', $this->timestamp - $milliseconds));
         }
 
         // Use modular arithmetic to roll over the sequence value at mod 0x0400

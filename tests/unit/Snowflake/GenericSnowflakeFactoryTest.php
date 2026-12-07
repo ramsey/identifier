@@ -6,6 +6,7 @@ namespace Ramsey\Test\Identifier\Snowflake;
 
 use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
@@ -573,5 +574,36 @@ class GenericSnowflakeFactoryTest extends TestCase
         $this->expectExceptionMessage('Invalid Snowflake');
 
         $factory->createFromDateTime($latest);
+    }
+
+    public function testCreateFromDateTimeAsksTheSequenceForTheInstantOfTheTimestampWhenTheClockGoesBack(): void
+    {
+        $time = new DateTimeImmutable('2026-11-01 01:59:59.999', new DateTimeZone('America/Chicago'));
+
+        /** @var list<DateTimeInterface | null> $asked */
+        $asked = [];
+        $sequence = $this->mockery(ClockSequence::class);
+        $sequence
+            ->expects('next')
+            ->times(2)
+            ->andReturnUsing(
+                function (?string $state, ?DateTimeInterface $dateTime) use (&$asked): int {
+                    $asked[] = $dateTime;
+
+                    return [0x0fff, 3][count($asked) - 1];
+                },
+            );
+
+        $factory = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET, sequence: $sequence);
+
+        // The largest sequence value moves the timestamp one millisecond ahead,
+        // and the sequence is asked for the instant of that millisecond, even
+        // though the date-time is in the last millisecond before the clock goes
+        // back one hour.
+        $factory->createFromDateTime($time);
+        $factory->createFromDateTime($time);
+
+        $this->assertSame('1793516399.999', $asked[0]?->format('U.v'));
+        $this->assertSame('1793516400.000', $asked[1]?->format('U.v'));
     }
 }
