@@ -25,29 +25,26 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Ulid;
 
-use Brick\Math\BigInteger;
 use DateTimeInterface;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\Integer128;
 use Ramsey\Identifier\Internal\IntegerString;
 use Ramsey\Identifier\Service\BytesGenerator\BytesGenerator;
 use Ramsey\Identifier\Service\BytesGenerator\MonotonicBytesGenerator;
 use Ramsey\Identifier\Service\BytesGenerator\RandomSourceFailure;
 use Ramsey\Identifier\Service\BytesGenerator\TimeSourceFailure;
-use Ramsey\Identifier\Ulid\Internal\Format;
-use Ramsey\Identifier\Ulid\Internal\Validation;
 use Ramsey\Identifier\UlidFactory as UlidFactoryInterface;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\Internal\Binary;
 
 use function is_int;
-use function is_string;
 use function pack;
 use function sprintf;
-use function str_pad;
+use function strlen;
+use function strtolower;
+use function strtoupper;
 use function strtr;
-
-use const STR_PAD_LEFT;
 
 /**
  * A factory that generates ULIDs
@@ -57,7 +54,19 @@ use const STR_PAD_LEFT;
  */
 final class UlidFactory implements UlidFactoryInterface
 {
-    use Validation;
+    private const string MAX_BYTES = "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff";
+    private const string MAX_HEXADECIMAL = 'ffffffffffffffffffffffffffffffff';
+    private const string MAX_STRING = '7ZZZZZZZZZZZZZZZZZZZZZZZZZ';
+    private const string NIL_BYTES = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00";
+    private const string NIL_HEXADECIMAL = '00000000000000000000000000000000';
+    private const string NIL_STRING = '00000000000000000000000000';
+
+    /**
+     * The last whole second that a ULID's timestamp can hold, and the last
+     * millisecond of that second
+     */
+    private const int MAX_SECONDS = 281474976710;
+    private const int MAX_MILLISECONDS_OF_MAX_SECONDS = 655;
 
     /**
      * @param BytesGenerator $bytesGenerator A generator used to generate bytes;
@@ -84,19 +93,19 @@ final class UlidFactory implements UlidFactoryInterface
     #[Override]
     public function createFromBytes(string $identifier): MaxUlid | NilUlid | Ulid
     {
-        if ($this->isMax($identifier, Format::Bytes)) {
+        if (strlen($identifier) !== 16) {
+            throw new InvalidArgument('The identifier must be a 16-byte octet string');
+        }
+
+        if ($identifier === self::MAX_BYTES) {
             return new MaxUlid();
         }
 
-        if ($this->isNil($identifier, Format::Bytes)) {
+        if ($identifier === self::NIL_BYTES) {
             return new NilUlid();
         }
 
-        if ($this->isValid($identifier, Format::Bytes)) {
-            return new Ulid($identifier);
-        }
-
-        throw new InvalidArgument('The identifier must be a 16-byte octet string');
+        return new Ulid($identifier);
     }
 
     /**
@@ -107,9 +116,19 @@ final class UlidFactory implements UlidFactoryInterface
     #[Override]
     public function createFromDateTime(DateTimeInterface $dateTime): Ulid
     {
-        if ($dateTime->getTimestamp() < 0) {
+        $seconds = $dateTime->getTimestamp();
+
+        if ($seconds < 0) {
             throw new InvalidArgument('Timestamp may not be earlier than the Unix Epoch');
-        } elseif ((int) $dateTime->format('Uv') > 0x000ffffffffffff) {
+        }
+
+        if (
+            $seconds > self::MAX_SECONDS
+            || (
+                $seconds === self::MAX_SECONDS
+                && (int) $dateTime->format('v') > self::MAX_MILLISECONDS_OF_MAX_SECONDS
+            )
+        ) {
             throw new InvalidArgument(sprintf(
                 'The date exceeds the maximum value allowed for ULIDs: %s',
                 $dateTime->format('Y-m-d H:i:s.u P'),
@@ -125,16 +144,20 @@ final class UlidFactory implements UlidFactoryInterface
     #[Override]
     public function createFromHexadecimal(string $identifier): MaxUlid | NilUlid | Ulid
     {
-        if ($this->isMax($identifier, Format::Hex)) {
-            return new MaxUlid();
-        }
+        if (strlen($identifier) === 32) {
+            if ($identifier === self::NIL_HEXADECIMAL) {
+                return new NilUlid();
+            }
 
-        if ($this->isNil($identifier, Format::Hex)) {
-            return new NilUlid();
-        }
+            if (strtolower($identifier) === self::MAX_HEXADECIMAL) {
+                return new MaxUlid();
+            }
 
-        if ($this->isValid($identifier, Format::Hex)) {
-            return new Ulid($identifier);
+            try {
+                return new Ulid($identifier);
+            } catch (InvalidArgument) {
+                // The message below describes the identifier for this method.
+            }
         }
 
         throw new InvalidArgument('The identifier must be a 32-character hexadecimal string');
@@ -146,35 +169,29 @@ final class UlidFactory implements UlidFactoryInterface
     #[Override]
     public function createFromInteger(int | string $identifier): MaxUlid | NilUlid | Ulid
     {
-        if (is_string($identifier)) {
-            if (IntegerString::isNegative($identifier)) {
-                throw new InvalidArgument('Unable to create a ULID from a negative integer');
-            }
-
-            if (!IntegerString::isValid($identifier)) {
-                throw new InvalidArgument(sprintf('Invalid integer: "%s"', $identifier));
-            }
-
-            if (IntegerString::fitsNativeInteger($identifier)) {
-                $identifier = (int) $identifier;
-            }
-        }
-
         if (is_int($identifier)) {
             if ($identifier < 0) {
                 throw new InvalidArgument('Unable to create a ULID from a negative integer');
             }
 
-            $bytes = pack('J', $identifier);
-        } else {
-            $bytes = BigInteger::of($identifier)->toBytes(false);
+            return $this->createFromBytes("\x00\x00\x00\x00\x00\x00\x00\x00" . pack('J', $identifier));
+        }
+
+        if (IntegerString::isNegative($identifier)) {
+            throw new InvalidArgument('Unable to create a ULID from a negative integer');
+        }
+
+        if (!IntegerString::isValid($identifier)) {
+            throw new InvalidArgument(sprintf('Invalid integer: "%s"', $identifier));
         }
 
         try {
-            return $this->createFromBytes(str_pad($bytes, 16, "\x00", STR_PAD_LEFT));
+            $bytes = Integer128::fromDecimal($identifier);
         } catch (InvalidArgument $exception) {
             throw new InvalidArgument(sprintf('Invalid ULID: %s', $identifier), previous: $exception);
         }
+
+        return $this->createFromBytes($bytes);
     }
 
     /**
@@ -183,20 +200,24 @@ final class UlidFactory implements UlidFactoryInterface
     #[Override]
     public function createFromString(string $identifier): MaxUlid | NilUlid | Ulid
     {
-        // The letters I, L, and O are read as the digits 1 and 0, so a nil
-        // value may be written with the letter O.
-        $identifierEncoded = strtr($identifier, ...self::DECODE_SYMBOLS);
+        if (strlen($identifier) === 26) {
+            // The letters I, L, and O are read as the digits 1 and 0, so a nil
+            // value may be written with the letter O.
+            $replaced = strtr($identifier, 'IiLlOo', '111100');
 
-        if ($this->isMax($identifierEncoded, Format::Ulid)) {
-            return new MaxUlid();
-        }
+            if ($replaced === self::NIL_STRING) {
+                return new NilUlid();
+            }
 
-        if ($this->isNil($identifierEncoded, Format::Ulid)) {
-            return new NilUlid();
-        }
+            if (strtoupper($replaced) === self::MAX_STRING) {
+                return new MaxUlid();
+            }
 
-        if ($this->isValid($identifierEncoded, Format::Ulid)) {
-            return new Ulid($identifierEncoded);
+            try {
+                return new Ulid($replaced);
+            } catch (InvalidArgument) {
+                // The message below describes the identifier for this method.
+            }
         }
 
         throw new InvalidArgument('The identifier must be a valid ULID string representation');

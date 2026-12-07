@@ -24,6 +24,7 @@ use Ramsey\Test\Identifier\TestCase;
 
 use function gmdate;
 use function sprintf;
+use function str_repeat;
 use function substr;
 
 use const PHP_INT_MAX;
@@ -111,6 +112,14 @@ class UlidFactoryTest extends TestCase
         $this->assertSame('7ZZZZZZZZZZZZZZZZZZZZZZZZZ', $ulid->toString());
     }
 
+    public function testCreateFromHexadecimalReturnsMaxForUppercase(): void
+    {
+        $ulid = $this->factory->createFromHexadecimal('FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF');
+
+        $this->assertInstanceOf(MaxUlid::class, $ulid);
+        $this->assertSame('ffffffffffffffffffffffffffffffff', $ulid->toHexadecimal());
+    }
+
     public function testCreateFromHexadecimalReturnsNil(): void
     {
         $ulid = $this->factory->createFromHexadecimal('00000000000000000000000000000000');
@@ -141,6 +150,52 @@ class UlidFactoryTest extends TestCase
         $this->expectExceptionMessage('Invalid ULID: 340282366920938463463374607431768211456');
 
         $this->factory->createFromInteger('340282366920938463463374607431768211456');
+    }
+
+    public function testCreateFromIntegerKeepsTheReasonAnIntegerIsOutOfBounds(): void
+    {
+        try {
+            $this->factory->createFromInteger('340282366920938463463374607431768211456');
+            $this->fail('Expected an exception');
+        } catch (InvalidArgument $exception) {
+            $this->assertSame(
+                'The integer must not be greater than 340282366920938463463374607431768211455; '
+                . 'received 340282366920938463463374607431768211456',
+                $exception->getPrevious()?->getMessage(),
+            );
+        }
+    }
+
+    /**
+     * @param numeric-string $integer
+     */
+    #[DataProvider('integersOfManyDigitsProvider')]
+    public function testCreateFromIntegerThrowsExceptionForAnIntegerOfManyDigits(string $integer): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('Invalid ULID: ' . $integer);
+
+        $this->factory->createFromInteger($integer);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function integersOfManyDigitsProvider(): array
+    {
+        return [
+            '40 digits' => ['1' . str_repeat('0', 39)],
+            '1,000 digits' => ['1' . str_repeat('0', 999)],
+            '1,000 digits, all 9' => [str_repeat('9', 1000)],
+        ];
+    }
+
+    public function testCreateFromIntegerReturnsMaxForTheLargestInteger(): void
+    {
+        $ulid = $this->factory->createFromInteger('340282366920938463463374607431768211455');
+
+        $this->assertInstanceOf(MaxUlid::class, $ulid);
+        $this->assertSame('340282366920938463463374607431768211455', $ulid->toInteger());
     }
 
     public function testCreateFromIntegerThrowsExceptionForNegativeNativeInteger(): void
@@ -358,6 +413,47 @@ class UlidFactoryTest extends TestCase
         $this->assertSame('00000000000000000000000000', $ulid->toString());
     }
 
+    public function testCreateFromStringReturnsMaxUlidForLowercase(): void
+    {
+        $ulid = $this->factory->createFromString('7zzzzzzzzzzzzzzzzzzzzzzzzz');
+
+        $this->assertInstanceOf(MaxUlid::class, $ulid);
+        $this->assertSame('7ZZZZZZZZZZZZZZZZZZZZZZZZZ', $ulid->toString());
+    }
+
+    /**
+     * @param non-empty-string $value
+     */
+    #[TestWith(["0000000000000000000000000\n"])]
+    #[TestWith(["7ZZZZZZZZZZZZZZZZZZZZZZZZ\n"])]
+    #[TestWith(["01FWHE4YDGFK1SHH6W1G60EEC\n"])]
+    #[TestWith(["01FWHE4YDGFK1SHH6W1G60EE\u{e9}"])]
+    #[TestWith([' 1FWHE4YDGFK1SHH6W1G60EECF'])]
+    #[TestWith(['01FWHE4YDGFK1SHH6W1G60EECU'])]
+    #[TestWith(['81FWHE4YDGFK1SHH6W1G60EECF'])]
+    public function testCreateFromStringThrowsExceptionForAStringOfTheRightLength(string $value): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('The identifier must be a valid ULID string representation');
+
+        $this->factory->createFromString($value);
+    }
+
+    /**
+     * @param non-empty-string $value
+     */
+    #[TestWith(["0000000000000000000000000000000\n"])]
+    #[TestWith(["fffffffffffffffffffffffffffffff\n"])]
+    #[TestWith(["017f22e279b07cc398c4dc0c0c0739\u{e9}"])]
+    #[TestWith(['+17f22e279b07cc398c4dc0c0c07398f'])]
+    public function testCreateFromHexadecimalThrowsExceptionForAStringOfTheRightLength(string $value): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('The identifier must be a 32-character hexadecimal string');
+
+        $this->factory->createFromHexadecimal($value);
+    }
+
     public function testCreateFromStringThrowsExceptionForWrongLength(): void
     {
         $this->expectException(InvalidArgument::class);
@@ -458,6 +554,14 @@ class UlidFactoryTest extends TestCase
         $this->assertSame('7ZZZZZZZZZ', substr($ulid->toString(), 0, 10));
     }
 
+    public function testCreateFromDateTimeAcceptsMicrosecondsPastTheLastMillisecond(): void
+    {
+        $ulid = $this->factory->createFromDateTime(new DateTimeImmutable('@281474976710.655999'));
+
+        $this->assertSame('10889-08-02 05:31:50.655000', $ulid->getDateTime()->format('Y-m-d H:i:s.u'));
+        $this->assertSame('7ZZZZZZZZZ', substr($ulid->toString(), 0, 10));
+    }
+
     public function testCreateFromMinimumDateTime(): void
     {
         $dateTime = new DateTimeImmutable('1970-01-01 00:00:00.000000');
@@ -490,6 +594,16 @@ class UlidFactoryTest extends TestCase
         );
 
         $this->factory->createFromDateTime($dateTime);
+    }
+
+    public function testCreateFromDateTimeThrowsExceptionForTheSecondAfterTheLastOne(): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage(
+            'The date exceeds the maximum value allowed for ULIDs: 10889-08-02 05:31:51.000000 +00:00',
+        );
+
+        $this->factory->createFromDateTime(new DateTimeImmutable('@281474976711'));
     }
 
     /**
