@@ -2,14 +2,36 @@
     "$schema": "./vendor/phpbench/phpbench/phpbench.schema.json",
     "runner.bootstrap": "vendor/autoload.php",
     "runner.path": "tests/bench",
+    "runner.file_pattern": "*Bench.php",
     "runner.retry_threshold": 5,
-    "runner.revs": 10,
-    "runner.iterations": 5,
-    "runner.warmup": 2,
+    "runner.iterations": 10,
+    "runner.php_env": {
+        "XDEBUG_MODE": "off"
+    },
+    "runner.php_config": {
+        "opcache.enable": 1,
+        "opcache.enable_cli": 1,
+        "opcache.jit": "disable"
+    },
+    "core.profiles": {
+        "jit": {
+            "runner.php_config": {
+                "opcache.enable": 1,
+                "opcache.enable_cli": 1,
+                "opcache.jit": "tracing",
+                "opcache.jit_buffer_size": "64M"
+            }
+        },
+        "no_opcache": {
+            "runner.php_config": {
+                "opcache.enable": 0,
+                "opcache.enable_cli": 0
+            }
+        }
+    },
     "report.generators": {
         "ci": {
-            "generator": "expression",
-            "break": ["benchmark"]
+            "generator": "expression"
         }
     },
     "report.outputs": {
