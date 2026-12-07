@@ -129,11 +129,11 @@ trait ComparisonTests
             $this->assertSame($expected, self::sign(strcmp($subject->getSortKey(), $other->getSortKey())));
         }
 
-        $this->assertSame($expected, self::sign($subject->compareTo($other)));
+        $this->assertSame($expected, $subject->compareTo($other));
         $this->assertFalse($subject->equals($other));
 
         if (self::isPackageIdentifier($other)) {
-            $this->assertSame(-$expected, self::sign($other->compareTo($subject)));
+            $this->assertSame(-$expected, $other->compareTo($subject));
             $this->assertFalse($other->equals($subject));
         }
     }

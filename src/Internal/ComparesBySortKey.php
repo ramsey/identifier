@@ -51,14 +51,47 @@ use function strcmp;
 trait ComparesBySortKey
 {
     /**
+     * @return int<-1, 1>
+     *
      * @throws NotComparable when the other value is not an identifier or a
      *     string in the identifier's own string form
      */
     #[Override]
     public function compareTo(mixed $other): int
     {
+        return $this->compareBySortKey($other);
+    }
+
+    #[Override]
+    public function equals(mixed $other): bool
+    {
+        return $this->equalsBySortKey($other);
+    }
+
+    /**
+     * Returns a string of bytes that places the identifier in order among other
+     * identifiers
+     *
+     * @return non-empty-string
+     */
+    abstract public function getSortKey(): string;
+
+    /**
+     * Compares the sort key of this identifier with the sort key of the other
+     * value
+     *
+     * A class that has a shorter comparison for some values calls this method
+     * for every other value.
+     *
+     * @return int<-1, 1>
+     *
+     * @throws NotComparable when the other value is not an identifier or a
+     *     string in the identifier's own string form
+     */
+    private function compareBySortKey(mixed $other): int
+    {
         if ($other instanceof Identifier) {
-            return strcmp($this->getSortKey(), $other->getSortKey());
+            return strcmp($this->getSortKey(), $other->getSortKey()) <=> 0;
         }
 
         if ($other instanceof Stringable) {
@@ -76,7 +109,7 @@ trait ComparesBySortKey
             $sortKey = $this->sortKeyFromString($other);
 
             if ($sortKey !== null) {
-                return strcmp($this->getSortKey(), $sortKey);
+                return strcmp($this->getSortKey(), $sortKey) <=> 0;
             }
 
             throw new NotComparable(sprintf('Comparison with the string "%s" is not supported', $other));
@@ -87,8 +120,15 @@ trait ComparesBySortKey
         );
     }
 
-    #[Override]
-    public function equals(mixed $other): bool
+    /**
+     * Returns true if the other value is an identifier of the same kind with
+     * the same sort key, or a string in the identifier's own string form with
+     * the same value
+     *
+     * A class that has a shorter comparison for some values calls this method
+     * for every other value.
+     */
+    private function equalsBySortKey(mixed $other): bool
     {
         if ($other instanceof Identifier) {
             return $this->isSameKind($other) && $this->getSortKey() === $other->getSortKey();
@@ -108,14 +148,6 @@ trait ComparesBySortKey
 
         return false;
     }
-
-    /**
-     * Returns a string of bytes that places the identifier in order among other
-     * identifiers
-     *
-     * @return non-empty-string
-     */
-    abstract public function getSortKey(): string;
 
     /**
      * Returns true if the other identifier is of the same kind as this one
