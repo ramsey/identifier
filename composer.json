@@ -80,9 +80,26 @@
     },
     "scripts": {
         "analyze": "vendor/bin/phpstan analyze --ansi -v --memory-limit=1G",
-        "bench": "phpbench run --ansi --progress=dots --report=aggregate",
-        "bench-ci": "phpbench run --ansi --progress=none --report=ci --output=artifact-tab --output=artifact-html",
-        "bench-html": "phpbench run --ansi --progress=dots --report=ci --output=artifact-html",
+        "bench": [
+            "Composer\\Config::disableProcessTimeout",
+            "phpbench run --ansi --progress=dots --report=aggregate"
+        ],
+        "bench-baseline": [
+            "Composer\\Config::disableProcessTimeout",
+            "phpbench run --ansi --progress=dots --report=aggregate --tag=baseline"
+        ],
+        "bench-ci": [
+            "Composer\\Config::disableProcessTimeout",
+            "phpbench run --ansi --progress=none --report=ci --output=artifact-tab --output=artifact-html"
+        ],
+        "bench-compare": [
+            "Composer\\Config::disableProcessTimeout",
+            "phpbench run --ansi --progress=dots --report=aggregate --ref=baseline"
+        ],
+        "bench-html": [
+            "Composer\\Config::disableProcessTimeout",
+            "phpbench run --ansi --progress=dots --report=ci --output=artifact-html"
+        ],
         "coverage": [
             "git clean -fx build/coverage/.",
             "XDEBUG_MODE=coverage phpunit --colors=always --coverage-html build/coverage/coverage-html",
@@ -105,7 +122,9 @@
     "scripts-descriptions": {
         "analyze": "Runs static analysis.",
         "bench": "Runs benchmarks and shows an aggregate report.",
+        "bench-baseline": "Runs benchmarks and stores the results as the baseline.",
         "bench-ci": "Runs benchmarks and writes reports for continuous integration.",
+        "bench-compare": "Runs benchmarks and compares the results with the baseline.",
         "bench-html": "Runs benchmarks and writes an HTML report.",
         "coverage": "Runs unit tests with code coverage analysis and opens the coverage report in a web browser.",
         "coverage-ci": "Runs unit tests with code coverage analysis and outputs a Clover XML file.",
