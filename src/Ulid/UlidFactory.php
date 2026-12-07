@@ -183,15 +183,17 @@ final class UlidFactory implements UlidFactoryInterface
     #[Override]
     public function createFromString(string $identifier): MaxUlid | NilUlid | Ulid
     {
-        if ($this->isMax($identifier, Format::Ulid)) {
+        // The letters I, L, and O are read as the digits 1 and 0, so a nil
+        // value may be written with the letter O.
+        $identifierEncoded = strtr($identifier, ...self::DECODE_SYMBOLS);
+
+        if ($this->isMax($identifierEncoded, Format::Ulid)) {
             return new MaxUlid();
         }
 
-        if ($this->isNil($identifier, Format::Ulid)) {
+        if ($this->isNil($identifierEncoded, Format::Ulid)) {
             return new NilUlid();
         }
-
-        $identifierEncoded = strtr($identifier, ...self::DECODE_SYMBOLS);
 
         if ($this->isValid($identifierEncoded, Format::Ulid)) {
             return new Ulid($identifierEncoded);

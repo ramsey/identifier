@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - The constructors of `Ramsey\Identifier\Snowflake\TwitterSnowflakeFactory`, `GenericSnowflakeFactory`, `DiscordSnowflakeFactory`, and `InstagramSnowflakeFactory` throw `InvalidArgument` for a negative machine, node, worker, process, or shard identifier.
 - The timestamp of a Snowflake from `TwitterSnowflakeFactory`, `GenericSnowflakeFactory`, `DiscordSnowflakeFactory`, or `InstagramSnowflakeFactory` moves ahead of the time only when the sequence value of a millisecond rolls over, and returns to the time once the time passes it.
 - `getDateTime()` on a Snowflake returns a date-time when the Snowflake's timestamp and its epoch offset add up to more than the largest native integer, as for a `GenericSnowflake` of `9223372036854775807` with an epoch offset of `PHP_INT_MAX`.
+- `Ramsey\Identifier\Ulid\UlidFactory::createFromString()` returns a `NilUlid` for a nil value written with the letter O, such as `OOOOOOOOOOOOOOOOOOOOOOOOOO`.
 
 ## [0.2.0] - 2026-11-24
 

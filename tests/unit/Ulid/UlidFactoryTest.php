@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Service\BytesGenerator\FixedBytesGenerator;
 use Ramsey\Identifier\Service\BytesGenerator\MonotonicBytesGenerator;
@@ -338,6 +339,20 @@ class UlidFactoryTest extends TestCase
     public function testCreateFromStringReturnsNilUlid(): void
     {
         $ulid = $this->factory->createFromString('00000000000000000000000000');
+
+        $this->assertInstanceOf(NilUlid::class, $ulid);
+        $this->assertSame('00000000000000000000000000', $ulid->toString());
+    }
+
+    /**
+     * @param non-empty-string $value
+     */
+    #[TestWith(['OOOOOOOOOOOOOOOOOOOOOOOOOO'])]
+    #[TestWith(['oooooooooooooooooooooooooo'])]
+    #[TestWith(['0Oo0Oo0Oo0Oo0Oo0Oo0Oo0Oo0O'])]
+    public function testCreateFromStringReturnsNilUlidForTheLetterO(string $value): void
+    {
+        $ulid = $this->factory->createFromString($value);
 
         $this->assertInstanceOf(NilUlid::class, $ulid);
         $this->assertSame('00000000000000000000000000', $ulid->toString());
