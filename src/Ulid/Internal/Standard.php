@@ -93,8 +93,8 @@ trait Standard
     private ?string $string = null;
 
     /**
-     * @param non-empty-string $ulid A representation of a ULID in either
-     *     Crockford base-32 or byte form
+     * @param non-empty-string $ulid A representation of a ULID in
+     *     Crockford base-32, hexadecimal, or byte form
      *
      * @throws InvalidArgument
      */
