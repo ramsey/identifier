@@ -21,6 +21,10 @@ use function str_repeat;
 /**
  * Measures the creation of a name-based UUID for each length of name and each
  * kind of namespace
+ *
+ * A namespace given as a string goes through UuidFactory, the one factory that
+ * accepts a string. It makes a UUID from the string and then calls the factory
+ * of the version, so those subjects time both.
  */
 #[BeforeMethods('setUp')]
 #[OutputTimeUnit('microseconds', precision: 3)]

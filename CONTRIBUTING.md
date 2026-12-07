@@ -159,7 +159,7 @@ vendor/bin/phpbench run --report=aggregate --profile=jit
 vendor/bin/phpbench run --report=aggregate --profile=no_opcache
 ```
 
-Each benchmark class sets its own revolutions and warm-up with attributes, and shows its times in microseconds with three decimals, so `0.385μs` reads as 385 nanoseconds. PHPBench times a whole iteration in microseconds, so a subject that times one call needs at least 1,000 revolutions for the last of those decimals to mean anything. `CalibrationBench` has a subject that does nothing; its time is what PHPBench adds to every subject for one revolution.
+Each benchmark class sets its own revolutions and warm-up with attributes, and shows its times in microseconds with three decimals, so `0.385μs` reads as 385 nanoseconds. PHPBench times a whole iteration in microseconds, so a subject that times one call needs at least 1,000 revolutions for the last of those decimals to mean anything. `CalibrationBench` has a subject that does nothing; its time is about what PHPBench adds to every subject for one revolution, and a subject that has parameters gets slightly more.
 
 #### Comparing with a baseline
 
@@ -173,7 +173,7 @@ composer bench-baseline
 composer bench-compare
 ```
 
-PHPBench keeps the baseline in `.phpbench/`, which Git ignores. Both commands accept `--filter`. Compare runs made on the same machine, with little else running on it.
+PHPBench keeps the baseline in `.phpbench/`, which Git ignores. Both commands accept `--filter`. The newest stored run is the baseline, so `composer bench-baseline` with `--filter` replaces a whole baseline with one of the matching classes alone. Compare runs made on the same machine, with little else running on it.
 
 ## Releasing
 

@@ -28,6 +28,10 @@ use Ramsey\Identifier\Uuid\UuidV8Factory;
  *
  * Each iteration runs in a process of its own, with one revolution and no
  * warm-up, so nothing is loaded before the subject runs.
+ *
+ * With OPcache on, a new command-line process compiles each file and also
+ * stores it, so these times are higher than those of a web request whose
+ * files OPcache already holds.
  */
 #[Iterations(20)]
 #[OutputTimeUnit('microseconds', precision: 3)]

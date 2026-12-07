@@ -24,6 +24,9 @@ use Ramsey\Identifier\Uuid\UuidV7;
 /**
  * Measures reading a field of a UUID, on an object of the version's own class
  * and on an untyped object
+ *
+ * An untyped object keeps its version, its variant, and its typed object after
+ * the first read, so the untyped sets time a read of the kept value.
  */
 #[BeforeMethods('setUp')]
 #[OutputTimeUnit('microseconds', precision: 3)]
