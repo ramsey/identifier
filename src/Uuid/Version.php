@@ -47,7 +47,7 @@ namespace Ramsey\Identifier\Uuid;
  * |     1    |    1     |    1     |    0     |     14      | Reserved for future definition                    |
  * |     1    |    1     |    1     |    1     |     15      | Reserved for future definition                    |
  *
- * @link https://www.rfc-editor.org/rfc/rfc9562#section-4.2 RFC 9562, section 4.2. Verson Field
+ * @link https://www.rfc-editor.org/rfc/rfc9562#section-4.2 RFC 9562, section 4.2. Version Field
  */
 enum Version: int
 {
