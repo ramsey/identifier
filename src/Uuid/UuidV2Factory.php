@@ -43,9 +43,7 @@ use Ramsey\Identifier\Uuid\Internal\Binary;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 use Ramsey\Identifier\Uuid\Internal\Time;
 
-use function hex2bin;
 use function pack;
-use function sprintf;
 use function substr;
 
 /**
@@ -123,6 +121,8 @@ final class UuidV2Factory implements TimeBasedUuidFactory
             $node = (new StaticNic($node))->address();
         }
 
+        $nodeBytes = Binary::getNodeBytes($node);
+
         $dateTime = $dateTime ?? $this->clock->now();
 
         // Use modular arithmetic to roll over the sequence value at mod 0x40
@@ -136,7 +136,7 @@ final class UuidV2Factory implements TimeBasedUuidFactory
             . substr($timeBytes, 0, 2)
             . pack('n', $clockSequence)[1]
             . pack('n', $localDomain->value)[1]
-            . hex2bin(sprintf('%012s', $node));
+            . $nodeBytes;
 
         $bytes = Binary::applyVersionAndVariant($bytes, Version::DceSecurity);
 

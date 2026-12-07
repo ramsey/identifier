@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace Ramsey\Test\Identifier;
 
+use Closure;
+use ErrorException;
 use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use Mockery\MockInterface;
 use PHPUnit\Framework\TestCase as PHPUnitTestCase;
+
+use function restore_error_handler;
+use function set_error_handler;
 
 /**
  * A base test case for common test functionality
@@ -29,5 +34,28 @@ abstract class TestCase extends PHPUnitTestCase
     {
         /** @var T & MockInterface */
         return Mockery::mock($class, ...$arguments);
+    }
+
+    /**
+     * Calls the function and returns its result, and throws an ErrorException
+     * if PHP raises a warning, a notice, or a deprecation during the call
+     *
+     * @param Closure(): T $call
+     *
+     * @return T
+     *
+     * @template T
+     */
+    protected function callWithoutPhpErrors(Closure $call): mixed
+    {
+        set_error_handler(
+            static fn (int $level, string $message): never => throw new ErrorException($message, 0, $level),
+        );
+
+        try {
+            return $call();
+        } finally {
+            restore_error_handler();
+        }
     }
 }

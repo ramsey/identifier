@@ -34,7 +34,12 @@ use Ramsey\Identifier\Uuid\Version;
 use function chr;
 use function hex2bin;
 use function ord;
+use function sprintf;
+use function str_pad;
 use function strlen;
+use function strspn;
+
+use const STR_PAD_LEFT;
 
 /**
  * Binary utilities for UUID generation
@@ -89,6 +94,31 @@ final class Binary
         });
 
         return $bytes;
+    }
+
+    /**
+     * Returns the 6 bytes of a node address written as hexadecimal characters
+     *
+     * An address of fewer than 12 characters is padded on the left with zeros.
+     *
+     * @return non-empty-string
+     *
+     * @throws InvalidArgument when the address is not 1 to 12 hexadecimal
+     *     characters
+     */
+    public static function getNodeBytes(string $node): string
+    {
+        $length = strlen($node);
+
+        if ($length === 0 || $length > 12 || strspn($node, Mask::HEX) !== $length) {
+            throw new InvalidArgument(sprintf(
+                'The node address must be 1 to 12 hexadecimal characters; received "%s"',
+                $node,
+            ));
+        }
+
+        /** @var non-empty-string */
+        return hex2bin(str_pad($node, 12, '0', STR_PAD_LEFT));
     }
 
     /**

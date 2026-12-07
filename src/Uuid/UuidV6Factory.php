@@ -36,13 +36,13 @@ use Ramsey\Identifier\Service\Nic\Nic;
 use Ramsey\Identifier\Service\Nic\RandomNic;
 use Ramsey\Identifier\Service\Nic\StaticNic;
 use Ramsey\Identifier\TimeBasedUuidFactory;
+use Ramsey\Identifier\Uuid\Internal\Binary;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 use Ramsey\Identifier\Uuid\Internal\Time;
 
 use function bin2hex;
 use function hex2bin;
 use function pack;
-use function sprintf;
 use function substr;
 
 /**
@@ -94,6 +94,8 @@ final class UuidV6Factory implements TimeBasedUuidFactory
             $node = (new StaticNic($node))->address();
         }
 
+        $nodeBytes = Binary::getNodeBytes($node);
+
         $dateTime = $dateTime ?? $this->clock->now();
 
         // Use modular arithmetic to roll over the sequence value at mod 0x4000
@@ -106,7 +108,7 @@ final class UuidV6Factory implements TimeBasedUuidFactory
         /** @var non-empty-string $bytes */
         $bytes = hex2bin(substr($timeHex, 1, 12) . '0' . substr($timeHex, -3))
             . pack('n', $clockSequence)
-            . hex2bin(sprintf('%012s', $node));
+            . $nodeBytes;
 
         return UuidV6::fromRawBytes($bytes);
     }

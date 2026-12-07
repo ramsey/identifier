@@ -13,9 +13,11 @@ use Ramsey\Identifier\Service\Clock\FrozenClock;
 use Ramsey\Identifier\Service\Clock\FrozenClockSequence;
 use Ramsey\Identifier\Service\Nic\Nic;
 use Ramsey\Identifier\Service\Nic\StaticNic;
+use Ramsey\Identifier\Uuid\UuidV6;
 use Ramsey\Identifier\Uuid\UuidV6Factory;
 use Ramsey\Test\Identifier\TestCase;
 
+use function sprintf;
 use function substr;
 
 class UuidV6FactoryTest extends TestCase
@@ -285,18 +287,40 @@ class UuidV6FactoryTest extends TestCase
         $this->assertSame('8001', substr($uuid->toString(), 19, 4));
     }
 
-    public function testCreateThrowsExceptionWhenTheNicReturnsAnAddressOfTheWrongLength(): void
+    #[TestWith(['0123456789abc'])]
+    #[TestWith(['0123456789abcd'])]
+    #[TestWith(['0123456789ag'])]
+    #[TestWith(['zz'])]
+    #[TestWith([''])]
+    public function testCreateRefusesANodeAddressThatIsNotOneToTwelveHexadecimalCharacters(string $address): void
     {
         $nic = $this->mockery(Nic::class);
-        $nic->expects('address')->andReturn('0123456789abcd');
+        $nic->expects('address')->twice()->andReturn($address);
 
         $factory = new UuidV6Factory(nic: $nic);
+        $message = sprintf('The node address must be 1 to 12 hexadecimal characters; received "%s"', $address);
+
+        try {
+            $this->callWithoutPhpErrors(static fn (): UuidV6 => $factory->create());
+            $this->fail('Expected the address from the factory\'s NIC to be refused');
+        } catch (InvalidArgument $exception) {
+            $this->assertSame($message, $exception->getMessage());
+        }
 
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(
-            'When applying the version and variant bits, the bytes must be a 16-byte octet string',
-        );
+        $this->expectExceptionMessage($message);
 
-        $factory->create();
+        $this->callWithoutPhpErrors(static fn (): UuidV6 => $factory->create(node: $nic));
+    }
+
+    #[TestWith(['abc', '000000000abc'])]
+    #[TestWith(['1', '000000000001'])]
+    #[TestWith(['0123456789AB', '0123456789ab'])]
+    public function testCreatePadsAShortNodeAddressWithZeros(string $address, string $expected): void
+    {
+        $nic = $this->mockery(Nic::class);
+        $nic->expects('address')->andReturn($address);
+
+        $this->assertSame($expected, (new UuidV6Factory(nic: $nic))->create()->getNode());
     }
 }

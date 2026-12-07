@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ramsey\Test\Identifier\Uuid\Internal;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\Internal\Binary;
@@ -280,5 +281,33 @@ class BinaryTest extends TestCase
             '0011223344556677e899aabbccddeeff',
             bin2hex(Binary::applyVersionAndVariant($bytes, null, Variant::Future)),
         );
+    }
+
+    #[TestWith(['0123456789ab', '0123456789ab'])]
+    #[TestWith(['0123456789AB', '0123456789ab'])]
+    #[TestWith(['abc', '000000000abc'])]
+    #[TestWith(['1', '000000000001'])]
+    #[TestWith(['0', '000000000000'])]
+    public function testGetNodeBytes(string $node, string $expectedHexadecimal): void
+    {
+        $this->assertSame($expectedHexadecimal, bin2hex(Binary::getNodeBytes($node)));
+    }
+
+    #[TestWith([''])]
+    #[TestWith(['0123456789abc'])]
+    #[TestWith(['0123456789abcdef0123456789abcdef'])]
+    #[TestWith(['0123456789ag'])]
+    #[TestWith(['zz'])]
+    #[TestWith(['-1'])]
+    #[TestWith(["\x00\x01\x02\x03\x04\x05"])]
+    public function testGetNodeBytesThrowsExceptionForAnAddressThatIsNotOneToTwelveHexadecimalCharacters(
+        string $node,
+    ): void {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage(
+            sprintf('The node address must be 1 to 12 hexadecimal characters; received "%s"', $node),
+        );
+
+        $this->callWithoutPhpErrors(static fn (): string => Binary::getNodeBytes($node));
     }
 }
