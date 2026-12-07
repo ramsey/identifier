@@ -29,7 +29,6 @@ use DateTimeImmutable;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\NotComparable;
-use Ramsey\Identifier\Exception\NotConvertible;
 use Ramsey\Identifier\Snowflake;
 
 use function is_int;
@@ -94,9 +93,6 @@ trait Standard
         return $this->snowflake->equals($other);
     }
 
-    /**
-     * @throws NotConvertible when the date-time cannot be represented
-     */
     #[Override]
     public function getDateTime(): DateTimeImmutable
     {

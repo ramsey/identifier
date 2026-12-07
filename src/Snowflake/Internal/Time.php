@@ -30,7 +30,6 @@ use Brick\Math\RoundingMode;
 use DateTimeImmutable;
 use DateTimeInterface;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Exception\NotConvertible;
 use Ramsey\Identifier\Snowflake;
 
 use function abs;
@@ -83,8 +82,6 @@ final class Time
      *     offset the starting epoch for this Snowflake
      *
      * @throws InvalidArgument when the number of right shifts is negative
-     * @throws NotConvertible when the date-time of the Snowflake cannot be
-     *     represented
      */
     public static function getDateTimeForSnowflake(
         Snowflake $snowflake,
@@ -108,16 +105,15 @@ final class Time
         }
 
         // We support unsigned, 64-bit integers, so $value might be greater than
-        // PHP_INT_MAX, in which case, it'll be a string, and we'll need to use
-        // BigInteger for the math.
+        // PHP_INT_MAX, in which case, it'll be a string. The sum of a native
+        // integer and the epoch offset might be greater than PHP_INT_MAX, too.
+        // In both cases, we'll need to use BigInteger for the math.
         if (is_int($value)) {
             $shifted = $value >> $rightShifts;
 
-            if ($epochOffset > 0 && $shifted > PHP_INT_MAX - $epochOffset) {
-                throw new NotConvertible('The date-time of the snowflake cannot be represented');
+            if ($epochOffset <= 0 || $shifted <= PHP_INT_MAX - $epochOffset) {
+                return self::getDateTimeForUnixMilliseconds($shifted + $epochOffset);
             }
-
-            return self::getDateTimeForUnixMilliseconds($shifted + $epochOffset);
         }
 
         $timestamp = (string) BigInteger::of($value)

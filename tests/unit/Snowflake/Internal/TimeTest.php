@@ -8,7 +8,6 @@ use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Exception\NotConvertible;
 use Ramsey\Identifier\Snowflake\Epoch;
 use Ramsey\Identifier\Snowflake\GenericSnowflake;
 use Ramsey\Identifier\Snowflake\Internal\Time;
@@ -78,29 +77,33 @@ class TimeTest extends TestCase
     }
 
     /**
-     * @param int<0, max> | numeric-string $value
+     * @param numeric-string $value
      */
-    #[DataProvider('unrepresentableDateTimeProvider')]
-    public function testGetDateTimeForSnowflakeThrowsExceptionWhenNotRepresentable(
-        int | string $value,
-        int $epochOffset,
+    #[TestWith(['9223372036854775807', 22, '292279064-04-23 23:00:31.358'])]
+    #[TestWith(['9223372036854775808', 22, '292279064-04-23 23:00:31.359'])]
+    #[TestWith(['9223372036854775807', 0, '584556019-04-03 14:25:51.614'])]
+    #[TestWith(['18446744073709551615', 0, '876833043-11-18 21:38:47.422'])]
+    public function testGetDateTimeForSnowflakeWhenTheSumIsGreaterThanTheLargestNativeInteger(
+        string $value,
+        int $rightShifts,
+        string $expected,
     ): void {
-        $snowflake = new GenericSnowflake($value, $epochOffset);
+        $snowflake = new GenericSnowflake($value, PHP_INT_MAX);
 
-        $this->expectException(NotConvertible::class);
-        $this->expectExceptionMessage('The date-time of the snowflake cannot be represented');
-
-        Time::getDateTimeForSnowflake($snowflake, $epochOffset, 22);
+        $this->assertSame(
+            $expected,
+            Time::getDateTimeForSnowflake($snowflake, PHP_INT_MAX, $rightShifts)->format('Y-m-d H:i:s.v'),
+        );
     }
 
-    /**
-     * @return list<array{value: int<0, max> | numeric-string, epochOffset: int}>
-     */
-    public static function unrepresentableDateTimeProvider(): array
+    public function testGetDateTimeForSnowflakeOneMillisecondPastTheLargestNativeInteger(): void
     {
-        return [
-            ['value' => '9223372036854775807', 'epochOffset' => PHP_INT_MAX],
-        ];
+        $snowflake = new GenericSnowflake(2, PHP_INT_MAX - 1);
+
+        $this->assertSame(
+            '9223372036854775.808',
+            Time::getDateTimeForSnowflake($snowflake, PHP_INT_MAX - 1, 0)->format('U.v'),
+        );
     }
 
     /**

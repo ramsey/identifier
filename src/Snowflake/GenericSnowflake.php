@@ -29,7 +29,6 @@ use DateTimeImmutable;
 use Identifier\Identifier;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Exception\NotConvertible;
 use Ramsey\Identifier\Internal\ComparesBySortKey;
 use Ramsey\Identifier\Snowflake;
 use Ramsey\Identifier\Snowflake\Internal\Format;
@@ -123,9 +122,6 @@ final readonly class GenericSnowflake implements Snowflake
         $this->__construct($snowflake, $epochOffset);
     }
 
-    /**
-     * @throws NotConvertible when the date-time cannot be represented
-     */
     #[Override]
     public function getDateTime(): DateTimeImmutable
     {

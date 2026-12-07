@@ -9,7 +9,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Exception\NotConvertible;
 use Ramsey\Identifier\Snowflake\DiscordSnowflake;
 use Ramsey\Identifier\Snowflake\GenericSnowflake;
 use Ramsey\Identifier\Snowflake\GenericSnowflakeFactory;
@@ -383,27 +382,15 @@ class GenericSnowflakeTest extends TestCase
     }
 
     /**
-     * @param int<0, max> | numeric-string $value
+     * @param numeric-string $value
      */
-    #[DataProvider('unrepresentableDateTimeProvider')]
-    public function testGetDateTimeThrowsExceptionWhenNotRepresentable(int | string $value, int $epochOffset): void
+    #[TestWith(['9223372036854775807', '292279064-04-23 23:00:31.358'])]
+    #[TestWith(['9223372036854775808', '292279064-04-23 23:00:31.359'])]
+    public function testGetDateTimeOnBothSidesOfTheLargestNativeInteger(string $value, string $expected): void
     {
-        $snowflake = new GenericSnowflake($value, $epochOffset);
+        $snowflake = new GenericSnowflake($value, PHP_INT_MAX);
 
-        $this->expectException(NotConvertible::class);
-        $this->expectExceptionMessage('The date-time of the snowflake cannot be represented');
-
-        $snowflake->getDateTime();
-    }
-
-    /**
-     * @return list<array{value: int<0, max> | numeric-string, epochOffset: int}>
-     */
-    public static function unrepresentableDateTimeProvider(): array
-    {
-        return [
-            ['value' => '9223372036854775807', 'epochOffset' => PHP_INT_MAX],
-        ];
+        $this->assertSame($expected, $snowflake->getDateTime()->format('Y-m-d H:i:s.v'));
     }
 
     #[DataProvider('millisecondsBeforeEpochProvider')]
