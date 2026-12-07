@@ -39,6 +39,9 @@ use function sprintf;
  * The address is stored and reused for each call to address() within the same
  * process. If a cache is provided, the same address is used across processes.
  *
+ * A child process created by a fork keeps the address of its parent, so the
+ * parent and the child create UUIDs with the same node.
+ *
  * @link https://www.rfc-editor.org/rfc/rfc9562#section-6.10 RFC 9562, section 6.10. UUIDs That Do Not Identify the Host
  */
 final class RandomNic implements Nic
