@@ -106,16 +106,33 @@ class NilUlidTest extends TestCase
         $this->assertEquals($other, $ulid);
     }
 
-    public function testSerializeIsTheSameAfterEveryFormIsConverted(): void
+    /**
+     * @param non-empty-string $value
+     */
+    #[TestWith([self::NIL_ULID])]
+    #[TestWith(['00000000000000000000000000000000'])]
+    #[TestWith(["\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"])]
+    public function testSerializeIsTheSameAfterEveryFormIsConverted(string $value): void
     {
-        $ulid = new Ulid\NilUlid('00000000000000000000000000000000');
+        $bytes = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00";
+        $ulid = new Ulid\NilUlid($value);
         $serialized = serialize($ulid);
 
         $this->assertSame(self::NIL_ULID, $ulid->toString());
         $this->assertSame(self::NIL_ULID, (string) $ulid);
         $this->assertSame('00000000000000000000000000000000', $ulid->toHexadecimal());
-        $this->assertSame(16, strlen($ulid->toBytes()));
+        $this->assertSame($bytes, $ulid->toBytes());
+        $this->assertSame($bytes, $ulid->getSortKey());
+        $this->assertSame('"' . self::NIL_ULID . '"', json_encode($ulid));
         $this->assertSame($serialized, serialize($ulid));
+
+        $unserialized = unserialize($serialized);
+
+        $this->assertInstanceOf(Ulid\NilUlid::class, $unserialized);
+        $this->assertEquals(new Ulid\NilUlid($value), $unserialized);
+        $this->assertSame(self::NIL_ULID, $unserialized->toString());
+        $this->assertSame('00000000000000000000000000000000', $unserialized->toHexadecimal());
+        $this->assertSame($bytes, $unserialized->toBytes());
     }
 
     public function testSerializeForString(): void

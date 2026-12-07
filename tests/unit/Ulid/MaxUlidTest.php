@@ -106,16 +106,33 @@ class MaxUlidTest extends TestCase
         $this->assertEquals($other, $ulid);
     }
 
-    public function testSerializeIsTheSameAfterEveryFormIsConverted(): void
+    /**
+     * @param non-empty-string $value
+     */
+    #[TestWith([self::MAX_ULID])]
+    #[TestWith(['ffffffffffffffffffffffffffffffff'])]
+    #[TestWith(["\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"])]
+    public function testSerializeIsTheSameAfterEveryFormIsConverted(string $value): void
     {
-        $ulid = new Ulid\MaxUlid('ffffffffffffffffffffffffffffffff');
+        $bytes = "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff";
+        $ulid = new Ulid\MaxUlid($value);
         $serialized = serialize($ulid);
 
         $this->assertSame(self::MAX_ULID, $ulid->toString());
         $this->assertSame(self::MAX_ULID, (string) $ulid);
         $this->assertSame('ffffffffffffffffffffffffffffffff', $ulid->toHexadecimal());
-        $this->assertSame(16, strlen($ulid->toBytes()));
+        $this->assertSame($bytes, $ulid->toBytes());
+        $this->assertSame($bytes, $ulid->getSortKey());
+        $this->assertSame('"' . self::MAX_ULID . '"', json_encode($ulid));
         $this->assertSame($serialized, serialize($ulid));
+
+        $unserialized = unserialize($serialized);
+
+        $this->assertInstanceOf(Ulid\MaxUlid::class, $unserialized);
+        $this->assertEquals(new Ulid\MaxUlid($value), $unserialized);
+        $this->assertSame(self::MAX_ULID, $unserialized->toString());
+        $this->assertSame('ffffffffffffffffffffffffffffffff', $unserialized->toHexadecimal());
+        $this->assertSame($bytes, $unserialized->toBytes());
     }
 
     public function testSerializeForString(): void
