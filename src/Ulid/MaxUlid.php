@@ -27,11 +27,12 @@ namespace Ramsey\Identifier\Ulid;
 
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Ulid as UlidInterface;
-use Ramsey\Identifier\Ulid\Internal\Format;
 use Ramsey\Identifier\Ulid\Internal\Standard;
 
 use function sprintf;
 use function strlen;
+use function strtolower;
+use function strtoupper;
 
 /**
  * The Max ULID is a special form of ULID that has all 128 bits set to one
@@ -44,34 +45,32 @@ use function strlen;
  *
  * @link https://github.com/ulid/spec ULID specification
  */
-final readonly class MaxUlid implements UlidInterface
+final class MaxUlid implements UlidInterface
 {
     use Standard;
 
     private const string MAX = "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff";
 
     /**
-     * @param non-empty-string $ulid A representation of a ULID in either
-     *     Crockford base-32 or byte form
+     * @param non-empty-string $ulid A representation of the Max ULID in
+     *     Crockford base-32, hexadecimal, or byte form
      *
      * @throws InvalidArgument
      */
-    public function __construct(private string $ulid = self::MAX)
+    public function __construct(string $ulid = self::MAX)
     {
-        $format = Format::tryFrom(strlen($ulid));
+        $isMax = match (strlen($ulid)) {
+            16 => $ulid === self::MAX,
+            26 => strtoupper($ulid) === '7ZZZZZZZZZZZZZZZZZZZZZZZZZ',
+            32 => strtolower($ulid) === 'ffffffffffffffffffffffffffffffff',
+            default => false,
+        };
 
-        if ($format === null || !$this->isValid($this->ulid, $format)) {
-            throw new InvalidArgument(sprintf('Invalid Max ULID: "%s"', $this->ulid));
+        if (!$isMax) {
+            throw new InvalidArgument(sprintf('Invalid Max ULID: "%s"', $ulid));
         }
 
-        $this->format = $format;
-    }
-
-    /**
-     * @phpstan-assert-if-true non-empty-string $ulid
-     */
-    private function isValid(string $ulid, ?Format $format): bool
-    {
-        return $this->isMax($ulid, $format);
+        $this->ulid = $ulid;
+        $this->bytes = self::MAX;
     }
 }

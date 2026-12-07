@@ -41,7 +41,7 @@ use Ramsey\Identifier\Ulid\Internal\Standard;
  * @link https://github.com/ulid/spec ULID specification
  * @link https://www.crockford.com/base32.html Crockford base-32 specification
  */
-final readonly class Ulid implements UlidInterface
+final class Ulid implements UlidInterface
 {
     use Standard;
 }

@@ -15,6 +15,7 @@ use Ramsey\Identifier\Uuid\NonstandardUuid;
 use Ramsey\Identifier\Uuid\UuidV7;
 use Ramsey\Test\Identifier\TestCase;
 
+use function hex2bin;
 use function json_encode;
 use function serialize;
 use function sprintf;
@@ -361,6 +362,102 @@ class UlidTest extends TestCase
         $dateTime = $this->ulidWithBytes->getDateTime();
 
         $this->assertSame('2022-02-22T19:22:22+00:00', $dateTime->format('c'));
+    }
+
+    /**
+     * @param non-empty-string $hexadecimal
+     */
+    #[TestWith(['00000000000000000000000000000000', '1970-01-01 00:00:00.000000'])]
+    #[TestWith(['00000000000100000000000000000000', '1970-01-01 00:00:00.001000'])]
+    #[TestWith(['0000000003e7ffffffffffffffffffff', '1970-01-01 00:00:00.999000'])]
+    #[TestWith(['018375b4e28600000000000000000000', '2022-09-25 17:32:12.294000'])]
+    #[TestWith(['7fffffffffff00000000000000000000', '6429-10-17 02:45:55.327000'])]
+    #[TestWith(['80000000000000000000000000000000', '6429-10-17 02:45:55.328000'])]
+    #[TestWith(['ffffffffffff00000000000000000000', '10889-08-02 05:31:50.655000'])]
+    public function testGetDateTimeReadsTheFirst48BitsAsMilliseconds(string $hexadecimal, string $expected): void
+    {
+        /** @var non-empty-string $bytes */
+        $bytes = hex2bin($hexadecimal);
+
+        $this->assertSame($expected, (new Ulid($hexadecimal))->getDateTime()->format('Y-m-d H:i:s.u'));
+        $this->assertSame($expected, (new Ulid($bytes))->getDateTime()->format('Y-m-d H:i:s.u'));
+        $this->assertSame('+00:00', (new Ulid($bytes))->getDateTime()->getTimezone()->getName());
+    }
+
+    /**
+     * @param non-empty-string $value
+     * @param 'toBytes' | 'toHexadecimal' | 'toString' $method
+     */
+    #[TestWith([self::ULID_STRING, 'toBytes'])]
+    #[TestWith([self::ULID_STRING, 'toHexadecimal'])]
+    #[TestWith([self::ULID_STRING, 'toString'])]
+    #[TestWith([self::ULID_HEX, 'toBytes'])]
+    #[TestWith([self::ULID_HEX, 'toHexadecimal'])]
+    #[TestWith([self::ULID_HEX, 'toString'])]
+    #[TestWith([self::ULID_BYTES, 'toHexadecimal'])]
+    #[TestWith([self::ULID_BYTES, 'toString'])]
+    public function testKeepsAFormOnceItIsConverted(string $value, string $method): void
+    {
+        $ulid = new Ulid($value);
+        $other = new Ulid($value);
+
+        $this->assertEquals($other, $ulid);
+
+        $converted = $ulid->{$method}();
+
+        // An object that keeps a form is no longer loosely equal to one that
+        // has not converted it yet. The two still have the same value.
+        $this->assertNotEquals($other, $ulid);
+        $this->assertTrue($ulid->equals($other));
+        $this->assertSame($converted, $ulid->{$method}());
+        $this->assertSame($converted, $other->{$method}());
+        $this->assertEquals($other, $ulid);
+    }
+
+    /**
+     * @param non-empty-string $value
+     */
+    #[TestWith([self::ULID_STRING])]
+    #[TestWith(['oifwhe4ydgfklshh6w1g6oeecf'])]
+    #[TestWith([self::ULID_HEX])]
+    #[TestWith(['017F22E279B07CC398C4DC0C0C07398F'])]
+    #[TestWith([self::ULID_BYTES])]
+    public function testSerializeIsTheSameAfterEveryFormIsConverted(string $value): void
+    {
+        $ulid = new Ulid($value);
+        $serialized = serialize($ulid);
+
+        $this->assertSame(self::ULID_STRING, $ulid->toString());
+        $this->assertSame(self::ULID_STRING, (string) $ulid);
+        $this->assertSame(self::ULID_HEX, $ulid->toHexadecimal());
+        $this->assertSame(self::ULID_BYTES, $ulid->toBytes());
+        $this->assertSame(self::ULID_BYTES, $ulid->getSortKey());
+        $this->assertSame('"' . self::ULID_STRING . '"', json_encode($ulid));
+        $this->assertSame($serialized, serialize($ulid));
+
+        $unserialized = unserialize($serialized);
+
+        $this->assertInstanceOf(Ulid::class, $unserialized);
+        $this->assertEquals(new Ulid($value), $unserialized);
+        $this->assertSame(self::ULID_STRING, $unserialized->toString());
+        $this->assertSame(self::ULID_HEX, $unserialized->toHexadecimal());
+        $this->assertSame(self::ULID_BYTES, $unserialized->toBytes());
+    }
+
+    /**
+     * @param non-empty-string $value
+     */
+    #[TestWith(["0000000000000000000000000\n"])]
+    #[TestWith(["000000000000000000000000\u{e9}"])]
+    #[TestWith(["0000000000000000000000000000000\n"])]
+    #[TestWith(['+0000000000000000000000000'])]
+    #[TestWith([' 0000000000000000000000000000000'])]
+    public function testConstructorRefusesAStringOfTheRightLengthWithOtherCharacters(string $value): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage(sprintf('Invalid ULID: "%s"', $value));
+
+        new Ulid($value);
     }
 
     public function testConversionOfExcludedSymbols(): void

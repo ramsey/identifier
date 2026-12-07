@@ -90,6 +90,34 @@ class NilUlidTest extends TestCase
         ];
     }
 
+    public function testKeepsAFormOnceItIsConverted(): void
+    {
+        $ulid = new Ulid\NilUlid('00000000000000000000000000000000');
+        $other = new Ulid\NilUlid('00000000000000000000000000000000');
+
+        $this->assertEquals($other, $ulid);
+        $this->assertSame(self::NIL_ULID, $ulid->toString());
+
+        // An object that keeps a form is no longer loosely equal to one that
+        // has not converted it yet. The two still have the same value.
+        $this->assertNotEquals($other, $ulid);
+        $this->assertTrue($ulid->equals($other));
+        $this->assertSame(self::NIL_ULID, $other->toString());
+        $this->assertEquals($other, $ulid);
+    }
+
+    public function testSerializeIsTheSameAfterEveryFormIsConverted(): void
+    {
+        $ulid = new Ulid\NilUlid('00000000000000000000000000000000');
+        $serialized = serialize($ulid);
+
+        $this->assertSame(self::NIL_ULID, $ulid->toString());
+        $this->assertSame(self::NIL_ULID, (string) $ulid);
+        $this->assertSame('00000000000000000000000000000000', $ulid->toHexadecimal());
+        $this->assertSame(16, strlen($ulid->toBytes()));
+        $this->assertSame($serialized, serialize($ulid));
+    }
+
     public function testSerializeForString(): void
     {
         $expected =

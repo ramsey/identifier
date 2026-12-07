@@ -25,32 +25,30 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Ulid\Internal;
 
-use Brick\Math\BigInteger;
 use DateTimeImmutable;
 use Identifier\Identifier;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Exception\NotComparable;
 use Ramsey\Identifier\Internal\ComparesBySortKey;
-use Ramsey\Identifier\Internal\IntegerString;
+use Ramsey\Identifier\Internal\Integer128;
+use Ramsey\Identifier\Internal\UnixTime;
 use Ramsey\Identifier\Ulid;
 use Ramsey\Identifier\Uuid\UntypedUuid;
 use Ramsey\Identifier\Uuid\UuidV7;
 
-use function abs;
 use function bin2hex;
 use function hex2bin;
 use function intdiv;
 use function is_string;
 use function sprintf;
-use function str_pad;
+use function strcmp;
 use function strlen;
+use function strspn;
 use function strtolower;
 use function strtoupper;
 use function strtr;
-use function substr;
 use function unpack;
-
-use const STR_PAD_LEFT;
 
 /**
  * Provides common methods for ULIDs
@@ -61,21 +59,38 @@ use const STR_PAD_LEFT;
 trait Standard
 {
     use ComparesBySortKey;
-    use Validation {
-        isValid as private isValidUlid;
-    }
 
     /**
-     * @link https://www.crockford.com/base32.html Crockford base-32 specification
-     */
-    private const string CROCKFORD32_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-
-    private readonly Format $format;
-
-    /**
+     * The value as it was given, with the letters I, L, and O of a ULID string
+     * replaced by the digits they are read as
+     *
+     * Its length says which form it is: 16 bytes, 26 characters of Crockford
+     * base 32, or 32 hexadecimal characters.
+     *
      * @var non-empty-string
      */
     private readonly string $ulid;
+
+    /**
+     * The 16 bytes, once they are known
+     *
+     * @var non-empty-string | null
+     */
+    private ?string $bytes = null;
+
+    /**
+     * The hexadecimal string in lowercase, once it is known
+     *
+     * @var non-empty-string | null
+     */
+    private ?string $hexadecimal = null;
+
+    /**
+     * The ULID string in uppercase, once it is known
+     *
+     * @var non-empty-string | null
+     */
+    private ?string $string = null;
 
     /**
      * @param non-empty-string $ulid A representation of a ULID in either
@@ -85,19 +100,33 @@ trait Standard
      */
     public function __construct(string $ulid)
     {
-        $original = $ulid;
-        $format = Format::tryFrom(strlen($ulid));
+        switch (strlen($ulid)) {
+            case 16:
+                $this->ulid = $ulid;
+                $this->bytes = $ulid;
 
-        if ($format === Format::Ulid) {
-            $ulid = strtr($ulid, ...self::DECODE_SYMBOLS);
+                return;
+            case 26:
+                $replaced = strtr($ulid, 'IiLlOo', '111100');
+
+                if (strspn($replaced, Mask::CROCKFORD32) === 26 && $replaced[0] <= '7') {
+                    $this->ulid = $replaced;
+
+                    return;
+                }
+
+                break;
+            case 32:
+                if (strspn($ulid, Mask::HEX) === 32) {
+                    $this->ulid = $ulid;
+
+                    return;
+                }
+
+                break;
         }
 
-        if ($format === null || !$this->isValid($ulid, $format)) {
-            throw new InvalidArgument(sprintf('Invalid ULID: "%s"', $original));
-        }
-
-        $this->format = $format;
-        $this->ulid = $ulid;
+        throw new InvalidArgument(sprintf('Invalid ULID: "%s"', $ulid));
     }
 
     /**
@@ -114,7 +143,9 @@ trait Standard
     #[Override]
     public function __toString(): string
     {
-        return $this->getFormat(Format::Ulid);
+        return $this->string ??= strlen($this->ulid) === 26
+            ? strtoupper($this->ulid)
+            : CrockfordBase32::encode($this->bytes ?? $this->toBytes());
     }
 
     /**
@@ -132,21 +163,42 @@ trait Standard
         $this->__construct($data['ulid']);
     }
 
+    /**
+     * @return int<-1, 1>
+     *
+     * @throws NotComparable when the other value is not an identifier or a
+     *     string in the identifier's own string form
+     */
+    #[Override]
+    public function compareTo(mixed $other): int
+    {
+        if ($other instanceof self) {
+            return strcmp($this->bytes ?? $this->toBytes(), $other->bytes ?? $other->toBytes()) <=> 0;
+        }
+
+        return $this->compareBySortKey($other);
+    }
+
+    #[Override]
+    public function equals(mixed $other): bool
+    {
+        if ($other instanceof self) {
+            return ($this->bytes ?? $this->toBytes()) === ($other->bytes ?? $other->toBytes());
+        }
+
+        return $this->equalsBySortKey($other);
+    }
+
     #[Override]
     public function getDateTime(): DateTimeImmutable
     {
-        $bytes = $this->getFormat(Format::Bytes);
+        /** @var array{1: int} $parts */
+        $parts = unpack('J', $this->bytes ?? $this->toBytes());
 
-        /** @var int[] $parts */
-        $parts = unpack('J', "\x00\x00" . substr($bytes, 0, 6));
+        // The timestamp is the first 48 bits, in milliseconds.
+        $milliseconds = $parts[1] >> 16 & 0xffffffffffff;
 
-        $timestamp = sprintf(
-            '%d.%03d',
-            intdiv($parts[1], 1000),
-            abs($parts[1]) % 1000,
-        );
-
-        return new DateTimeImmutable('@' . $timestamp);
+        return UnixTime::toDateTime(intdiv($milliseconds, 1000), $milliseconds % 1000 * 1000);
     }
 
     /**
@@ -158,7 +210,7 @@ trait Standard
     #[Override]
     public function getSortKey(): string
     {
-        return $this->getFormat(Format::Bytes);
+        return $this->bytes ?? $this->toBytes();
     }
 
     /**
@@ -167,7 +219,7 @@ trait Standard
     #[Override]
     public function jsonSerialize(): string
     {
-        return $this->getFormat(Format::Ulid);
+        return $this->string ?? $this->__toString();
     }
 
     /**
@@ -176,7 +228,16 @@ trait Standard
     #[Override]
     public function toBytes(): string
     {
-        return $this->getFormat(Format::Bytes);
+        if ($this->bytes !== null) {
+            return $this->bytes;
+        }
+
+        /** @var non-empty-string $bytes */
+        $bytes = strlen($this->ulid) === 26
+            ? (string) CrockfordBase32::decode($this->ulid)
+            : (string) hex2bin($this->ulid);
+
+        return $this->bytes = $bytes;
     }
 
     /**
@@ -185,7 +246,9 @@ trait Standard
     #[Override]
     public function toHexadecimal(): string
     {
-        return $this->getFormat(Format::Hex);
+        return $this->hexadecimal ??= strlen($this->ulid) === 32
+            ? strtolower($this->ulid)
+            : bin2hex($this->bytes ?? $this->toBytes());
     }
 
     /**
@@ -194,15 +257,7 @@ trait Standard
     #[Override]
     public function toInteger(): int | string
     {
-        /** @var numeric-string $ulidInteger */
-        $ulidInteger = $this->getFormat(null);
-
-        if (IntegerString::fitsNativeInteger($ulidInteger)) {
-            /** @var int<0, max> */
-            return (int) $ulidInteger;
-        }
-
-        return $ulidInteger;
+        return Integer128::toInteger($this->bytes ?? $this->toBytes());
     }
 
     /**
@@ -211,7 +266,7 @@ trait Standard
     #[Override]
     public function toString(): string
     {
-        return $this->getFormat(Format::Ulid);
+        return $this->string ?? $this->__toString();
     }
 
     /**
@@ -225,7 +280,7 @@ trait Standard
      */
     public function toUuid(): UntypedUuid
     {
-        return new UntypedUuid($this->toBytes());
+        return new UntypedUuid($this->bytes ?? $this->toBytes());
     }
 
     /**
@@ -246,7 +301,7 @@ trait Standard
      */
     public function toUuidV7(): UuidV7
     {
-        return UuidV7::fromRawBytes($this->toBytes());
+        return UuidV7::fromRawBytes($this->bytes ?? $this->toBytes());
     }
 
     #[Override]
@@ -261,77 +316,6 @@ trait Standard
     #[Override]
     private function sortKeyFromString(string $value): ?string
     {
-        if (strlen($value) !== Format::Ulid->value) {
-            return null;
-        }
-
-        $value = strtr($value, ...self::DECODE_SYMBOLS);
-
-        // MaxUlid and NilUlid replace isValid() with a check for their own
-        // value, but they compare with any ULID.
-        if (!$this->isValidUlid($value, Format::Ulid)) {
-            return null;
-        }
-
-        return $this->convert($value, Format::Ulid, Format::Bytes);
-    }
-
-    /**
-     * @return non-empty-string
-     */
-    private function getFormat(?Format $formatToReturn): string
-    {
-        return $this->convert($this->ulid, $this->format, $formatToReturn);
-    }
-
-    /**
-     * Converts a ULID from one format to another
-     *
-     * @param non-empty-string $ulid A valid ULID in the format `$formatOfUlid`
-     * @param Format | null $formatToReturn The format to return, or null for
-     *     a string of decimal digits
-     *
-     * @return non-empty-string
-     */
-    private function convert(string $ulid, Format $formatOfUlid, ?Format $formatToReturn): string
-    {
-        /** @var non-empty-string */
-        return match ($formatToReturn) {
-            Format::Bytes => match ($formatOfUlid) {
-                Format::Bytes => $ulid,
-                Format::Hex => (string) hex2bin($ulid),
-                Format::Ulid => str_pad(
-                    BigInteger::fromArbitraryBase(strtoupper($ulid), self::CROCKFORD32_ALPHABET)->toBytes(false),
-                    16,
-                    "\x00",
-                    STR_PAD_LEFT,
-                ),
-            },
-            Format::Hex => match ($formatOfUlid) {
-                Format::Bytes => bin2hex($ulid),
-                Format::Hex => strtolower($ulid),
-                Format::Ulid => sprintf(
-                    '%032s',
-                    BigInteger::fromArbitraryBase(strtoupper($ulid), self::CROCKFORD32_ALPHABET)->toBase(16),
-                ),
-            },
-            Format::Ulid => match ($formatOfUlid) {
-                Format::Bytes => sprintf(
-                    '%026s',
-                    BigInteger::fromBytes($ulid, false)->toArbitraryBase(self::CROCKFORD32_ALPHABET),
-                ),
-                Format::Hex => sprintf(
-                    '%026s',
-                    BigInteger::fromBase($ulid, 16)->toArbitraryBase(self::CROCKFORD32_ALPHABET),
-                ),
-                Format::Ulid => strtoupper($ulid),
-            },
-            null => match ($formatOfUlid) {
-                Format::Bytes => BigInteger::fromBytes($ulid, false)->toBase(10),
-                Format::Hex => BigInteger::fromBase($ulid, 16)->toBase(10),
-                Format::Ulid => BigInteger::fromArbitraryBase(strtoupper($ulid), self::CROCKFORD32_ALPHABET)
-                    ->toBase(10),
-            },
-        };
+        return CrockfordBase32::decode($value);
     }
 }
