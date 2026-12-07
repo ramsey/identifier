@@ -125,11 +125,7 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
     public function getVariant(): Variant
     {
         if ($this->variant === null) {
-            if ($this->isMax($this->uuid, $this->format) || $this->isNil($this->uuid, $this->format)) {
-                $this->variant = Variant::Rfc;
-            } else {
-                $this->variant = $this->getVariantFromUuid($this->uuid, $this->format);
-            }
+            $this->variant = $this->getVariantFromUuid($this->uuid, $this->format);
         }
 
         return $this->variant;

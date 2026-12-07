@@ -158,7 +158,7 @@ class UntypedUuidTest extends TestCase
     {
         $expectedMax = [
             'type' => MaxUuid::class,
-            'variant' => Variant::Rfc,
+            'variant' => Variant::Future,
             'version' => CannotDetermineVersion::class,
             'json' => '"ffffffff-ffff-ffff-ffff-ffffffffffff"',
             'string' => 'ffffffff-ffff-ffff-ffff-ffffffffffff',
@@ -172,7 +172,7 @@ class UntypedUuidTest extends TestCase
 
         $expectedNil = [
             'type' => NilUuid::class,
-            'variant' => Variant::Rfc,
+            'variant' => Variant::Ncs,
             'version' => CannotDetermineVersion::class,
             'json' => '"00000000-0000-0000-0000-000000000000"',
             'string' => '00000000-0000-0000-0000-000000000000',
@@ -572,5 +572,14 @@ class UntypedUuidTest extends TestCase
         $this->expectExceptionMessage('The serialized data must have a string value for "uuid"');
 
         unserialize($serialized);
+    }
+
+    public function testGetVariantAgreesWithNilUuidAndMaxUuid(): void
+    {
+        $nil = new UntypedUuid('00000000-0000-0000-0000-000000000000');
+        $max = new UntypedUuid('ffffffff-ffff-ffff-ffff-ffffffffffff');
+
+        $this->assertSame((new NilUuid())->getVariant(), $nil->getVariant());
+        $this->assertSame((new MaxUuid())->getVariant(), $max->getVariant());
     }
 }
