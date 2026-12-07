@@ -66,19 +66,28 @@ final class InstagramSnowflakeFactory implements SnowflakeFactory
     private readonly int $shardIdShifted;
 
     /**
-     * @param int $shardId A shard identifier to use when creating Snowflakes;
-     *     we take the modulo of this integer divided by 8192, giving it an
-     *     effective range of 0-8191 (i.e., 13 bits)
+     * @param int<0, max> $shardId A shard identifier to use when creating
+     *     Snowflakes; we take the modulo of this integer divided by 8192,
+     *     giving it an effective range of 0-8191 (i.e., 13 bits)
      * @param Clock $clock A clock used to provide a date-time instance;
      *     defaults to {@see SystemClock}
      * @param ClockSequence $sequence A clock sequence value to prevent
      *     collisions; defaults to {@see MonotonicClockSequence}
+     *
+     * @throws InvalidArgument when the shard identifier is negative
      */
     public function __construct(
         private readonly int $shardId,
         private readonly Clock $clock = new SystemClock(),
         private readonly ClockSequence $sequence = new MonotonicClockSequence(),
     ) {
+        if ($this->shardId < 0) {
+            throw new InvalidArgument(sprintf(
+                'The shard identifier must not be negative; received %d',
+                $this->shardId,
+            ));
+        }
+
         // Use modular arithmetic to roll over the shard value at mod 0x2000
         // (8192).
         $this->shardIdShifted = $this->shardId % 0x2000 << 10;

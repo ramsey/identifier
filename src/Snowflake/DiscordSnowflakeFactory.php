@@ -66,16 +66,18 @@ final class DiscordSnowflakeFactory implements SnowflakeFactory
     private int $clockSequenceCounter = 0;
 
     /**
-     * @param int $workerId A worker identifier to use when creating Snowflakes;
-     *     we take the modulo of this integer divided by 32, giving it an
-     *     effective range of 0-31 (i.e., 5 bits)
-     * @param int $processId A process identifier to use when creating
+     * @param int<0, max> $workerId A worker identifier to use when creating
+     *     Snowflakes; we take the modulo of this integer divided by 32, giving
+     *     it an effective range of 0-31 (i.e., 5 bits)
+     * @param int<0, max> $processId A process identifier to use when creating
      *     Snowflakes; we take the modulo of this integer divided by 32, giving
      *     it an effective range of 0-31 (i.e., 5 bits)
      * @param Clock $clock A clock used to provide a date-time instance;
      *     defaults to {@see SystemClock}
      * @param ClockSequence $sequence A clock sequence value to prevent
      *     collisions; defaults to {@see MonotonicClockSequence}
+     *
+     * @throws InvalidArgument when the worker or process identifier is negative
      */
     public function __construct(
         private readonly int $workerId,
@@ -83,6 +85,20 @@ final class DiscordSnowflakeFactory implements SnowflakeFactory
         private readonly Clock $clock = new SystemClock(),
         private readonly ClockSequence $sequence = new MonotonicClockSequence(),
     ) {
+        if ($this->workerId < 0) {
+            throw new InvalidArgument(sprintf(
+                'The worker identifier must not be negative; received %d',
+                $this->workerId,
+            ));
+        }
+
+        if ($this->processId < 0) {
+            throw new InvalidArgument(sprintf(
+                'The process identifier must not be negative; received %d',
+                $this->processId,
+            ));
+        }
+
         // Use modular arithmetic to roll over the worker and process IDs at mod
         // 0x20 (32).
         $this->workerProcessIdShifted = $this->workerId % 0x20 << 17 | $this->processId % 0x20 << 12;

@@ -489,4 +489,13 @@ class GenericSnowflakeFactoryTest extends TestCase
 
         $factory->createFromDateTime(new DateTimeImmutable('@9300000000000000'));
     }
+
+    public function testConstructorRefusesANegativeNodeId(): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('The node identifier must not be negative; received -1');
+
+        // @phpstan-ignore argument.type (the factory must refuse an identifier its annotation forbids)
+        new GenericSnowflakeFactory(-1, self::EPOCH_OFFSET);
+    }
 }

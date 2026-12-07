@@ -318,4 +318,22 @@ class DiscordSnowflakeFactoryTest extends TestCase
 
         $factory->create();
     }
+
+    public function testConstructorRefusesANegativeWorkerId(): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('The worker identifier must not be negative; received -1');
+
+        // @phpstan-ignore argument.type (the factory must refuse an identifier its annotation forbids)
+        new DiscordSnowflakeFactory(-1, 0);
+    }
+
+    public function testConstructorRefusesANegativeProcessId(): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('The process identifier must not be negative; received -1');
+
+        // @phpstan-ignore argument.type (the factory must refuse an identifier its annotation forbids)
+        new DiscordSnowflakeFactory(0, -1);
+    }
 }

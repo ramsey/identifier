@@ -67,15 +67,17 @@ final class GenericSnowflakeFactory implements SnowflakeFactory
     private readonly int $epochOffset;
 
     /**
-     * @param int $nodeId A node identifier to use when creating Snowflakes; we
-     *     take the modulo of this integer divided by 1024, giving it an
-     *     effective range of 0-1023 (i.e., 10 bits)
+     * @param int<0, max> $nodeId A node identifier to use when creating
+     *     Snowflakes; we take the modulo of this integer divided by 1024,
+     *     giving it an effective range of 0-1023 (i.e., 10 bits)
      * @param Epoch | int $epochOffset The offset from the Unix Epoch in
      *     milliseconds to use when creating Snowflake identifiers
      * @param Clock $clock A clock used to provide a date-time instance;
      *     defaults to {@see SystemClock}
      * @param ClockSequence $sequence A clock sequence value to prevent
      *     collisions; defaults to {@see MonotonicClockSequence}
+     *
+     * @throws InvalidArgument when the node identifier is negative
      */
     public function __construct(
         private readonly int $nodeId,
@@ -83,6 +85,13 @@ final class GenericSnowflakeFactory implements SnowflakeFactory
         private readonly Clock $clock = new SystemClock(),
         private readonly ClockSequence $sequence = new MonotonicClockSequence(),
     ) {
+        if ($this->nodeId < 0) {
+            throw new InvalidArgument(sprintf(
+                'The node identifier must not be negative; received %d',
+                $this->nodeId,
+            ));
+        }
+
         // Use modular arithmetic to roll over the node value at mod 0x0400
         // (1024).
         $this->nodeIdShifted = $this->nodeId % 0x0400 << 12;

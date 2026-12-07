@@ -65,19 +65,28 @@ final class TwitterSnowflakeFactory implements SnowflakeFactory
     private int $clockSequenceCounter = 0;
 
     /**
-     * @param int $machineId A machine identifier to use when creating
+     * @param int<0, max> $machineId A machine identifier to use when creating
      *     Snowflakes; we take the modulo of this integer divided by 1024,
      *     giving it an effective range of 0-1023 (i.e., 10 bits)
      * @param Clock $clock A clock used to provide a date-time instance;
      *     defaults to {@see SystemClock}
      * @param ClockSequence $sequence A clock sequence value to prevent
      *     collisions; defaults to {@see MonotonicClockSequence}
+     *
+     * @throws InvalidArgument when the machine identifier is negative
      */
     public function __construct(
         private readonly int $machineId,
         private readonly Clock $clock = new SystemClock(),
         private readonly ClockSequence $sequence = new MonotonicClockSequence(),
     ) {
+        if ($this->machineId < 0) {
+            throw new InvalidArgument(sprintf(
+                'The machine identifier must not be negative; received %d',
+                $this->machineId,
+            ));
+        }
+
         // Use modular arithmetic to roll over the machine ID value at mod
         // 0x0400 (1024).
         $this->machineIdShifted = $this->machineId % 0x0400 << 12;

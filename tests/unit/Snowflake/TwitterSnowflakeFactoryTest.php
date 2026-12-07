@@ -304,4 +304,13 @@ class TwitterSnowflakeFactoryTest extends TestCase
 
         $this->assertSame($zero->create()->toString(), $rolledOver->create()->toString());
     }
+
+    public function testConstructorRefusesANegativeMachineId(): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('The machine identifier must not be negative; received -1');
+
+        // @phpstan-ignore argument.type (the factory must refuse an identifier its annotation forbids)
+        new TwitterSnowflakeFactory(-1);
+    }
 }

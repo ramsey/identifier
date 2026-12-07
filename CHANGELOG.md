@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 ### Fixed
 
 - Creating a version 1, 2, or 6 UUID from a date before 1582-10-15 00:00:00 UTC throws `InvalidArgument` with a message that names the date.
+- The constructors of `Ramsey\Identifier\Snowflake\TwitterSnowflakeFactory`, `GenericSnowflakeFactory`, `DiscordSnowflakeFactory`, and `InstagramSnowflakeFactory` throw `InvalidArgument` for a negative machine, node, worker, process, or shard identifier.
 
 ## [0.2.0] - 2026-11-24
 
