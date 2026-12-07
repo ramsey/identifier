@@ -132,7 +132,7 @@ composer mutation
 
 ### Benchmarks
 
-This project uses [PHPBench] to measure how long it takes to create identifiers and convert them to strings. The benchmarks are in `tests/bench/`, and GitHub Actions runs them for pull requests.
+This project uses [PHPBench] to measure how long it takes to create identifiers, to make them from existing values, to convert and compare them, and to read their fields. The benchmarks are in `tests/bench/`, and GitHub Actions runs them for pull requests.
 
 You may run the benchmarks manually with the following commands:
 
@@ -142,7 +142,38 @@ composer bench
 
 # Write an HTML report to build/bench/
 composer bench-html
+
+# Run only the benchmark classes whose names match
+composer bench -- --filter=UlidConversionBench
 ```
+
+A whole run takes several minutes, because PHPBench starts a new PHP process for each iteration of each subject.
+
+`phpbench.json` fixes the PHP settings of a run, so that two runs measure the same thing: Xdebug is off, OPcache is on, and the just-in-time compiler is off. Two profiles change those settings. Composer has a `--profile` option of its own, so run PHPBench directly to use one:
+
+```bash
+# With the just-in-time compiler on
+vendor/bin/phpbench run --report=aggregate --profile=jit
+
+# With OPcache off
+vendor/bin/phpbench run --report=aggregate --profile=no_opcache
+```
+
+Each benchmark class sets its own revolutions and warm-up with attributes, and shows its times in microseconds with three decimals, so `0.385μs` reads as 385 nanoseconds. PHPBench times a whole iteration in microseconds, so a subject that times one call needs at least 1,000 revolutions for the last of those decimals to mean anything. `CalibrationBench` has a subject that does nothing; its time is what PHPBench adds to every subject for one revolution.
+
+#### Comparing with a baseline
+
+To see what a change does to the times, store a baseline before you make the change, and compare with it afterward:
+
+```bash
+# Before the change: run the benchmarks and store the results as the baseline
+composer bench-baseline
+
+# After the change: run the benchmarks and show each result beside the baseline's
+composer bench-compare
+```
+
+PHPBench keeps the baseline in `.phpbench/`, which Git ignores. Both commands accept `--filter`. Compare runs made on the same machine, with little else running on it.
 
 ## Releasing
 
