@@ -109,6 +109,13 @@ final class UlidComparisonBench
 
     #[BeforeMethods('setUpPair')]
     #[ParamProviders(['provideStoredForms', 'provideOtherStoredForms'])]
+    public function benchEqualsAnotherValue(): void
+    {
+        $this->ulid->equals($this->greater);
+    }
+
+    #[BeforeMethods('setUpPair')]
+    #[ParamProviders(['provideStoredForms', 'provideOtherStoredForms'])]
     public function benchCompareTo(): void
     {
         $this->ulid->compareTo($this->greater);

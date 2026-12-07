@@ -120,6 +120,11 @@ final class SnowflakeConversionBench
         $this->snowflake->equals($this->equal);
     }
 
+    public function benchEqualsAnotherValue(): void
+    {
+        $this->snowflake->equals($this->greater);
+    }
+
     public function benchCompareTo(): void
     {
         $this->snowflake->compareTo($this->greater);
