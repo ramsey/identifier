@@ -33,8 +33,6 @@ use function strlen;
 use function strspn;
 use function substr;
 
-use const PHP_INT_MAX;
-
 /**
  * Checks whether a string is an integer string
  *
@@ -49,6 +47,11 @@ use const PHP_INT_MAX;
 final class IntegerString
 {
     private const string DIGITS = '0123456789';
+
+    /**
+     * The largest integer PHP stores as an int, in decimal digits
+     */
+    private const string NATIVE_MAX = '9223372036854775807';
 
     /**
      * @codeCoverageIgnore
@@ -117,6 +120,6 @@ final class IntegerString
      */
     public static function fitsNativeInteger(string $value): bool
     {
-        return self::compare($value, (string) PHP_INT_MAX) <= 0;
+        return self::compare($value, self::NATIVE_MAX) <= 0;
     }
 }

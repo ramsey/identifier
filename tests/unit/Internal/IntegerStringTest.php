@@ -9,6 +9,8 @@ use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Internal\IntegerString;
 use Ramsey\Test\Identifier\TestCase;
 
+use const PHP_INT_MAX;
+
 class IntegerStringTest extends TestCase
 {
     #[DataProvider('validProvider')]
@@ -196,5 +198,12 @@ class IntegerStringTest extends TestCase
             ['value' => ' 1'],
             ['value' => 'abc'],
         ];
+    }
+
+    public function testFitsNativeIntegerAgreesWithTheLargestInt(): void
+    {
+        $this->assertTrue(IntegerString::fitsNativeInteger((string) PHP_INT_MAX));
+        $this->assertSame(PHP_INT_MAX, (int) '9223372036854775807');
+        $this->assertFalse(IntegerString::fitsNativeInteger('9223372036854775808'));
     }
 }

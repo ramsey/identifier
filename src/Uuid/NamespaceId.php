@@ -85,10 +85,15 @@ enum NamespaceId: string
     /**
      * Returns a {@see \Ramsey\Identifier\Uuid} instance of the namespace
      * identifier
+     *
+     * Every call for one case returns the same instance.
      */
     public function uuid(): Uuid
     {
-        return match ($this) {
+        /** @var array<string, Uuid> $uuids */
+        static $uuids = [];
+
+        return $uuids[$this->name] ??= match ($this) {
             self::Dns, self::Oid, self::Url, self::X500 => new UuidV1($this->value),
             self::CborPen => new UuidV5($this->value),
         };

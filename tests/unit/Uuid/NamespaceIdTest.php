@@ -92,4 +92,21 @@ class NamespaceIdTest extends TestCase
             ],
         ];
     }
+
+    public function testUuidReturnsOneInstanceForEachCase(): void
+    {
+        $uuids = [];
+
+        foreach (NamespaceId::cases() as $case) {
+            $uuid = $case->uuid();
+
+            $this->assertSame($uuid, $case->uuid(), $case->name);
+            $this->assertSame($case->value, $uuid->toBytes(), $case->name);
+            $this->assertNotContains($uuid, $uuids, $case->name);
+
+            $uuids[] = $uuid;
+        }
+
+        $this->assertCount(5, $uuids);
+    }
 }
