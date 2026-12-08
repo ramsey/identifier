@@ -29,11 +29,9 @@ use Override;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Uuid;
-use Ramsey\Identifier\Uuid\Internal\Format;
 use Ramsey\Identifier\Uuid\Internal\Standard;
 
 use function sprintf;
-use function strlen;
 
 /**
  * Nonstandard UUIDs look like UUIDs, but they do not have the variant and
@@ -50,11 +48,11 @@ use function strlen;
  * Without knowing which rearrangement algorithm was used, it is impossible to
  * determine the UUID's original layout, so we treat it as a "nonstandard" UUID.
  */
-final readonly class NonstandardUuid implements Uuid
+final class NonstandardUuid implements Uuid
 {
     use Standard;
 
-    private Variant $variant;
+    private readonly Variant $variant;
 
     /**
      * @param non-empty-string $uuid A representation of the UUID as a string
@@ -62,15 +60,12 @@ final readonly class NonstandardUuid implements Uuid
      *
      * @throws InvalidArgument
      */
-    public function __construct(private string $uuid)
+    public function __construct(private readonly string $uuid)
     {
-        $format = Format::tryFrom(strlen($this->uuid));
-
-        if ($format === null || !$this->isValid($this->uuid)) {
+        if (!$this->isValid($this->uuid)) {
             throw new InvalidArgument(sprintf('Invalid nonstandard UUID: "%s"', $this->uuid));
         }
 
-        $this->format = $format;
         $this->variant = $this->getVariantFromUuid($this->uuid);
     }
 

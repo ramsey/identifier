@@ -22,6 +22,7 @@ use function unserialize;
 class NonstandardUuidTest extends TestCase
 {
     use UuidComparisonTests;
+    use UuidKeptFormsTests;
 
     private const string UUID_NONSTANDARD_STRING = '27433d43-011d-0a6a-0161-1550863792c9';
     private const string UUID_NONSTANDARD_HEX = '27433d43011d0a6a01611550863792c9';

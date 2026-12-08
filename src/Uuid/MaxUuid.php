@@ -29,18 +29,16 @@ use Override;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Uuid;
-use Ramsey\Identifier\Uuid\Internal\Format;
 use Ramsey\Identifier\Uuid\Internal\Standard;
 
 use function sprintf;
-use function strlen;
 
 /**
  * The Max UUID is a special form of UUID that has all 128 bits set to one (1)
  *
  * @link https://www.rfc-editor.org/rfc/rfc9562#section-5.10 RFC 9562, section 5.10: Max UUID
  */
-final readonly class MaxUuid implements Uuid
+final class MaxUuid implements Uuid
 {
     use Standard;
 
@@ -52,15 +50,11 @@ final readonly class MaxUuid implements Uuid
      *
      * @throws InvalidArgument
      */
-    public function __construct(private string $uuid = self::MAX)
+    public function __construct(private readonly string $uuid = self::MAX)
     {
-        $format = Format::tryFrom(strlen($this->uuid));
-
-        if ($format === null || !$this->isValid($this->uuid)) {
+        if (!$this->isValid($this->uuid)) {
             throw new InvalidArgument(sprintf('Invalid Max UUID: "%s"', $this->uuid));
         }
-
-        $this->format = $format;
     }
 
     /**

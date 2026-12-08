@@ -25,12 +25,11 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Uuid\Internal;
 
-use Brick\Math\BigInteger;
 use Identifier\Identifier;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Internal\ComparesBySortKey;
-use Ramsey\Identifier\Internal\IntegerString;
+use Ramsey\Identifier\Internal\Integer128;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\Variant;
 
@@ -56,27 +55,44 @@ trait Standard
     use ComparesBySortKey;
     use Validation;
 
-    private readonly Format $format;
+    /**
+     * The 16 bytes, once they are known
+     *
+     * @var non-empty-string | null
+     */
+    private ?string $bytes = null;
+
+    /**
+     * The hexadecimal string in lowercase, once it is known
+     *
+     * @var non-empty-string | null
+     */
+    private ?string $hexadecimal = null;
+
+    /**
+     * The string with dashes in lowercase, once it is known
+     *
+     * @var non-empty-string | null
+     */
+    private ?string $string = null;
 
     /**
      * @param non-empty-string $uuid A representation of the UUID as a string
-     *     with dashes, hexadecimal, or byte string
+     *     with dashes, hexadecimal, or byte string; the length of the value
+     *     says which form it is: 16 bytes, 32 hexadecimal characters, or 36
+     *     characters with dashes
      *
      * @throws InvalidArgument
      */
     public function __construct(private readonly string $uuid)
     {
-        $format = Format::tryFrom(strlen($this->uuid));
-
-        if ($format === null || !$this->isValid($this->uuid)) {
+        if (!$this->isValid($this->uuid)) {
             throw new InvalidArgument(sprintf(
                 'Invalid version %d UUID: "%s"',
                 $this->getVersion()->value,
                 $this->uuid,
             ));
         }
-
-        $this->format = $format;
     }
 
     /**
@@ -93,7 +109,7 @@ trait Standard
     #[Override]
     public function __toString(): string
     {
-        return $this->getFormat(Format::String);
+        return $this->string ?? $this->toString();
     }
 
     /**
@@ -120,7 +136,7 @@ trait Standard
     #[Override]
     public function getSortKey(): string
     {
-        return $this->getFormat(Format::Bytes);
+        return $this->bytes ?? $this->toBytes();
     }
 
     #[Override]
@@ -135,7 +151,7 @@ trait Standard
     #[Override]
     public function jsonSerialize(): string
     {
-        return $this->getFormat(Format::String);
+        return $this->string ?? $this->toString();
     }
 
     /**
@@ -144,7 +160,18 @@ trait Standard
     #[Override]
     public function toBytes(): string
     {
-        return $this->getFormat(Format::Bytes);
+        if ($this->bytes !== null) {
+            return $this->bytes;
+        }
+
+        /** @var non-empty-string $bytes */
+        $bytes = match (strlen($this->uuid)) {
+            16 => $this->uuid,
+            32 => hex2bin($this->uuid),
+            default => hex2bin(str_replace('-', '', $this->uuid)),
+        };
+
+        return $this->bytes = $bytes;
     }
 
     /**
@@ -153,7 +180,18 @@ trait Standard
     #[Override]
     public function toHexadecimal(): string
     {
-        return $this->getFormat(Format::Hex);
+        if ($this->hexadecimal !== null) {
+            return $this->hexadecimal;
+        }
+
+        /** @var non-empty-string $hexadecimal */
+        $hexadecimal = match (strlen($this->uuid)) {
+            16 => bin2hex($this->uuid),
+            32 => strtolower($this->uuid),
+            default => strtolower(str_replace('-', '', $this->uuid)),
+        };
+
+        return $this->hexadecimal = $hexadecimal;
     }
 
     /**
@@ -162,15 +200,7 @@ trait Standard
     #[Override]
     public function toInteger(): int | string
     {
-        /** @var numeric-string $uuidInteger */
-        $uuidInteger = $this->getFormat(null);
-
-        if (IntegerString::fitsNativeInteger($uuidInteger)) {
-            /** @var int<0, max> */
-            return (int) $uuidInteger;
-        }
-
-        return $uuidInteger;
+        return Integer128::toInteger($this->getSortKey());
     }
 
     /**
@@ -179,7 +209,33 @@ trait Standard
     #[Override]
     public function toString(): string
     {
-        return $this->getFormat(Format::String);
+        if ($this->string !== null) {
+            return $this->string;
+        }
+
+        // The string is made from the hexadecimal characters, which are not
+        // kept here: only a call to toHexadecimal() keeps that form.
+        switch (strlen($this->uuid)) {
+            case 16:
+                $hexadecimal = $this->hexadecimal ?? bin2hex($this->uuid);
+
+                break;
+            case 32:
+                $hexadecimal = $this->hexadecimal ?? strtolower($this->uuid);
+
+                break;
+            default:
+                /** @var lowercase-string & non-empty-string $string */
+                $string = strtolower($this->uuid);
+
+                return $this->string = $string;
+        }
+
+        return $this->string = substr($hexadecimal, 0, 8)
+            . '-' . substr($hexadecimal, 8, 4)
+            . '-' . substr($hexadecimal, 12, 4)
+            . '-' . substr($hexadecimal, 16, 4)
+            . '-' . substr($hexadecimal, 20);
     }
 
     /**
@@ -188,40 +244,7 @@ trait Standard
     #[Override]
     public function toUrn(): string
     {
-        return 'urn:uuid:' . $this->getFormat(Format::String);
-    }
-
-    /**
-     * @return non-empty-string
-     */
-    private function getFormat(?Format $formatToReturn): string
-    {
-        $formatOfUuid = $this->format;
-        $uuid = $this->uuid;
-
-        /** @var non-empty-string */
-        return match ($formatToReturn) {
-            Format::Bytes => match ($formatOfUuid) {
-                Format::Bytes => $uuid,
-                Format::Hex => hex2bin($uuid),
-                Format::String => hex2bin(str_replace('-', '', $uuid)),
-            },
-            Format::Hex => match ($formatOfUuid) {
-                Format::Bytes => bin2hex($uuid),
-                Format::Hex => strtolower($uuid),
-                Format::String => strtolower(str_replace('-', '', $uuid)),
-            },
-            Format::String => match ($formatOfUuid) {
-                Format::Bytes => $this->toStringFromHex(bin2hex($uuid)),
-                Format::Hex => $this->toStringFromHex(strtolower($uuid)),
-                Format::String => strtolower($uuid),
-            },
-            default => match ($formatOfUuid) {
-                Format::Bytes => BigInteger::fromBytes($uuid, false)->toBase(10),
-                Format::Hex => BigInteger::fromBase($uuid, 16)->toBase(10),
-                Format::String => BigInteger::fromBase(str_replace('-', '', $uuid), 16)->toBase(10), // @phpstan-ignore argument.type
-            },
-        };
+        return 'urn:uuid:' . ($this->string ?? $this->toString());
     }
 
     #[Override]
@@ -259,20 +282,5 @@ trait Standard
 
         /** @var non-empty-string */
         return (string) hex2bin(str_replace('-', '', $value));
-    }
-
-    /**
-     * @return non-empty-string
-     */
-    private function toStringFromHex(string $hex): string
-    {
-        return sprintf(
-            '%08s-%04s-%04s-%04s-%012s',
-            substr($hex, 0, 8),
-            substr($hex, 8, 4),
-            substr($hex, 12, 4),
-            substr($hex, 16, 4),
-            substr($hex, 20),
-        );
     }
 }

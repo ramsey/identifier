@@ -22,6 +22,7 @@ use function unserialize;
 class MaxUuidTest extends TestCase
 {
     use UuidComparisonTests;
+    use UuidKeptFormsTests;
 
     private const string MAX_UUID = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
 

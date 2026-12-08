@@ -66,7 +66,6 @@ trait FromRawBytes
         $bytes[8] = chr(ord($bytes[8]) & 0x3f | 0x80);
 
         $uuid->uuid = $bytes; // @phpstan-ignore property.readOnlyAssignNotInConstructor
-        $uuid->format = Format::Bytes; // @phpstan-ignore property.readOnlyAssignNotInConstructor
 
         return $uuid;
     }

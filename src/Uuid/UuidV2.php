@@ -28,7 +28,6 @@ namespace Ramsey\Identifier\Uuid;
 use Override;
 use Ramsey\Identifier\NodeBasedUuid;
 use Ramsey\Identifier\TimeBasedUuid;
-use Ramsey\Identifier\Uuid\Internal\Format;
 use Ramsey\Identifier\Uuid\Internal\NodeBased;
 use Ramsey\Identifier\Uuid\Internal\Standard;
 use Ramsey\Identifier\Uuid\Internal\TimeBased;
@@ -61,7 +60,7 @@ use function substr;
  * @link https://pubs.opengroup.org/onlinepubs/9629399/apdxa.htm DCE 1.1: RPC, Appendix A
  * @link https://github.com/google/uuid Go package for UUIDs (includes DCE implementation)
  */
-final readonly class UuidV2 implements NodeBasedUuid, TimeBasedUuid
+final class UuidV2 implements NodeBasedUuid, TimeBasedUuid
 {
     use Standard {
         isValid as private baseIsValid;
@@ -96,7 +95,7 @@ final readonly class UuidV2 implements NodeBasedUuid, TimeBasedUuid
     public function getLocalIdentifier(): int
     {
         /** @var int<0, 4294967295> */
-        return (int) hexdec(substr($this->getFormat(Format::String), 0, 8));
+        return (int) hexdec(substr($this->string ?? $this->toString(), 0, 8));
     }
 
     #[Override]

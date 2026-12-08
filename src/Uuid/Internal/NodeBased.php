@@ -41,6 +41,6 @@ trait NodeBased
     public function getNode(): string
     {
         /** @var non-empty-string */
-        return substr($this->getFormat(Format::Hex), -12);
+        return substr($this->hexadecimal ?? $this->toHexadecimal(), -12);
     }
 }

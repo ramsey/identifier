@@ -28,6 +28,7 @@ use function unserialize;
 class MicrosoftGuidTest extends TestCase
 {
     use UuidComparisonTests;
+    use UuidKeptFormsTests;
 
     private const string GUID_STRING = '27433d43-011d-4a6a-c161-1550863792c9';
     private const string GUID_HEX = '27433d43011d4a6ac1611550863792c9';
@@ -506,6 +507,16 @@ class MicrosoftGuidTest extends TestCase
         $this->assertSame('urn:uuid:' . self::GUID_STRING, $this->guidWithString->toUrn());
         $this->assertSame('urn:uuid:' . self::GUID_STRING, $this->guidWithHex->toUrn());
         $this->assertSame('urn:uuid:' . self::GUID_STRING, $this->guidWithBytes->toUrn());
+    }
+
+    /**
+     * @param non-empty-string $value
+     */
+    #[TestWith(['27433D43-011D-1A6A-D161-1550863792C9'])]
+    #[TestWith(['27433D43011D1A6AD1611550863792C9'])]
+    public function testToStringIsInLowercaseBeforeAnyOtherFormIsKept(string $value): void
+    {
+        $this->assertSame('27433d43-011d-1a6a-d161-1550863792c9', (new MicrosoftGuid($value))->toString());
     }
 
     /**

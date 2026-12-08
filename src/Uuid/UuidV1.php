@@ -39,7 +39,7 @@ use Ramsey\Identifier\Uuid\Internal\TimeBased;
  *
  * @link https://www.rfc-editor.org/rfc/rfc9562#section-5.1 RFC 9562, section 5.1. UUID Version 1
  */
-final readonly class UuidV1 implements NodeBasedUuid, TimeBasedUuid
+final class UuidV1 implements NodeBasedUuid, TimeBasedUuid
 {
     use FromRawBytes;
     use Standard;

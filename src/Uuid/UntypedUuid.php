@@ -32,7 +32,6 @@ use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\NotConvertible;
 use Ramsey\Identifier\NodeBasedUuid;
 use Ramsey\Identifier\TimeBasedUuid;
-use Ramsey\Identifier\Uuid\Internal\Format;
 use Ramsey\Identifier\Uuid\Internal\Standard;
 
 use function sprintf;
@@ -71,13 +70,9 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
      */
     public function __construct(private readonly string $uuid)
     {
-        $format = Format::tryFrom(strlen($this->uuid));
-
-        if ($format === null || !$this->isValid($this->uuid)) {
+        if (!$this->isValid($this->uuid)) {
             throw new InvalidArgument(sprintf('Invalid UUID: "%s"', $this->uuid));
         }
-
-        $this->format = $format;
     }
 
     /**
@@ -94,7 +89,7 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
 
         throw new NotConvertible(sprintf(
             'Cannot call getDateTime() on untyped UUID "%s"; it is not a time-based UUID',
-            $this->getFormat(Format::String),
+            $this->toString(),
         ));
     }
 
@@ -112,7 +107,7 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
 
         throw new BadMethodCall(sprintf(
             'Cannot call getNode() on untyped UUID "%s"; it is not a node-based UUID',
-            $this->getFormat(Format::String),
+            $this->toString(),
         ));
     }
 
@@ -147,7 +142,7 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
         return $this->version
             ?? throw new CannotDetermineVersion(sprintf(
                 'Unable to determine version of untyped UUID "%s"',
-                $this->getFormat(Format::String),
+                $this->toString(),
             ));
     }
 
@@ -191,7 +186,7 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
                 // from this UUID's bytes would have another value. The
                 // hexadecimal form is the same for both.
                 $version !== null && $variant === Variant::Microsoft => new MicrosoftGuid(
-                    $this->format === Format::Bytes ? $this->getFormat(Format::Hex) : $this->uuid,
+                    strlen($this->uuid) === 16 ? $this->toHexadecimal() : $this->uuid,
                 ),
                 $this->isMax($this->uuid) => new MaxUuid(),
                 $this->isNil($this->uuid) => new NilUuid(),

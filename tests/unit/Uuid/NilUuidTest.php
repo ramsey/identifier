@@ -22,6 +22,7 @@ use function unserialize;
 class NilUuidTest extends TestCase
 {
     use UuidComparisonTests;
+    use UuidKeptFormsTests;
 
     private const string NIL_UUID = '00000000-0000-0000-0000-000000000000';
 

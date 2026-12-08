@@ -32,7 +32,6 @@ use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Internal\IntegerString;
 use Ramsey\Identifier\Service\Dce\DceIdentifierNotFound;
 use Ramsey\Identifier\Uuid;
-use Ramsey\Identifier\Uuid\Internal\Format;
 use Ramsey\Identifier\Uuid\Internal\Validation;
 use Ramsey\Identifier\UuidFactory as UuidFactoryInterface;
 
@@ -76,7 +75,7 @@ final class UuidFactory implements UuidFactoryInterface
     #[Override]
     public function createFromBytes(string $identifier): UntypedUuid
     {
-        if (strlen($identifier) === Format::Bytes->value) {
+        if (strlen($identifier) === 16) {
             return new UntypedUuid($identifier);
         }
 
@@ -89,7 +88,7 @@ final class UuidFactory implements UuidFactoryInterface
     #[Override]
     public function createFromHexadecimal(string $identifier): UntypedUuid
     {
-        if (strlen($identifier) === Format::Hex->value) {
+        if (strlen($identifier) === 32) {
             return new UntypedUuid($identifier);
         }
 
@@ -125,7 +124,7 @@ final class UuidFactory implements UuidFactoryInterface
         } else {
             $bytes = BigInteger::of($identifier)->toBytes(false);
 
-            if (strlen($bytes) > Format::Bytes->value) {
+            if (strlen($bytes) > 16) {
                 throw new InvalidArgument(sprintf('Invalid UUID: %s', $identifier));
             }
         }
@@ -233,9 +232,9 @@ final class UuidFactory implements UuidFactoryInterface
     {
         if (is_string($namespace)) {
             $namespace = match (strlen($namespace)) {
-                Format::String->value => $this->createFromString($namespace),
-                Format::Hex->value => $this->createFromHexadecimal($namespace),
-                Format::Bytes->value => $this->createFromBytes($namespace),
+                36 => $this->createFromString($namespace),
+                32 => $this->createFromHexadecimal($namespace),
+                16 => $this->createFromBytes($namespace),
                 default => throw new InvalidArgument(sprintf('Invalid UUID namespace: "%s"', $namespace)),
             };
         }
@@ -265,9 +264,9 @@ final class UuidFactory implements UuidFactoryInterface
     {
         if (is_string($namespace)) {
             $namespace = match (strlen($namespace)) {
-                Format::String->value => $this->createFromString($namespace),
-                Format::Hex->value => $this->createFromHexadecimal($namespace),
-                Format::Bytes->value => $this->createFromBytes($namespace),
+                36 => $this->createFromString($namespace),
+                32 => $this->createFromHexadecimal($namespace),
+                16 => $this->createFromBytes($namespace),
                 default => throw new InvalidArgument(sprintf('Invalid UUID namespace: "%s"', $namespace)),
             };
         }

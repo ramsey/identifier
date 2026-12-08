@@ -37,7 +37,7 @@ use Ramsey\Identifier\Uuid\Internal\Standard;
  *
  * @link https://www.rfc-editor.org/rfc/rfc9562#section-5.3 RFC 9562, section 5.3. UUID Version 3
  */
-final readonly class UuidV3 implements Uuid
+final class UuidV3 implements Uuid
 {
     use FromRawBytes;
     use Standard;

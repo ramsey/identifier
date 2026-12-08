@@ -25,7 +25,6 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Uuid;
 
-use Brick\Math\BigInteger;
 use DateTimeImmutable;
 use Override;
 use Ramsey\Identifier\Exception\BadMethodCall;
@@ -34,16 +33,18 @@ use Ramsey\Identifier\Exception\NotConvertible;
 use Ramsey\Identifier\NodeBasedUuid;
 use Ramsey\Identifier\TimeBasedUuid;
 use Ramsey\Identifier\Uuid\Internal\Binary;
-use Ramsey\Identifier\Uuid\Internal\Format;
 use Ramsey\Identifier\Uuid\Internal\NodeBased;
 use Ramsey\Identifier\Uuid\Internal\Standard;
 use Ramsey\Identifier\Uuid\Internal\TimeBased;
 
 use function bin2hex;
+use function hex2bin;
 use function hexdec;
 use function is_string;
 use function sprintf;
+use function str_replace;
 use function strlen;
+use function strtolower;
 use function substr;
 
 /**
@@ -75,11 +76,9 @@ use function substr;
  *
  * @link https://learn.microsoft.com/en-us/dotnet/api/system.guid.tobytearray?view=net-7.0 Microsoft documentation remarks on GUID byte order
  */
-final readonly class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
+final class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
 {
-    use Standard {
-        getFormat as private baseGetFormat;
-    }
+    use Standard;
     use NodeBased {
         getNode as private baseGetNode;
     }
@@ -87,8 +86,8 @@ final readonly class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
         getDateTime as private baseGetDateTime;
     }
 
-    private Variant $variant;
-    private Version $version;
+    private readonly Variant $variant;
+    private readonly Version $version;
 
     /**
      * @param non-empty-string $uuid A representation of the GUID as a string
@@ -96,13 +95,12 @@ final readonly class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
      *
      * @throws InvalidArgument
      */
-    public function __construct(private string $uuid)
+    public function __construct(private readonly string $uuid)
     {
-        $format = Format::tryFrom(strlen($this->uuid));
         $variant = null;
         $version = null;
 
-        if ($format !== null && $this->hasValidFormat($this->uuid)) {
+        if ($this->hasValidFormat($this->uuid)) {
             $variant = $this->getVariantFromUuid($this->uuid);
             $version = Version::tryFrom($this->getVersionFromUuid($this->uuid, true));
         }
@@ -110,15 +108,10 @@ final readonly class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
         // We'll assume RFC 9562 as valid GUIDs and trust that, if a developer
         // is using MicrosoftGuid, it's because they know the bytes of the time
         // fields are stored in "native" (little-endian) byte order.
-        if (
-            $format === null
-            || $version === null
-            || ($variant !== Variant::Microsoft && $variant !== Variant::Rfc)
-        ) {
+        if ($version === null || ($variant !== Variant::Microsoft && $variant !== Variant::Rfc)) {
             throw new InvalidArgument(sprintf('Invalid Microsoft GUID: "%s"', $this->uuid));
         }
 
-        $this->format = $format;
         $this->variant = $variant;
         $this->version = $version;
     }
@@ -198,7 +191,7 @@ final readonly class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
     {
         /** @var int<0, 4294967295> */
         return match ($this->getVersion()) {
-            Version::DceSecurity => (int) hexdec(substr($this->getFormat(Format::String), 0, 8)),
+            Version::DceSecurity => (int) hexdec(substr($this->string ?? $this->toString(), 0, 8)),
             default => throw new BadMethodCall(sprintf(
                 'Version %d GUIDs do not contain local identifier values',
                 $this->getVersion()->value,
@@ -235,7 +228,10 @@ final readonly class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
     #[Override]
     public function getSortKey(): string
     {
-        return $this->swapBytes($this->toBytes());
+        /** @var non-empty-string */
+        return strlen($this->uuid) === 16
+            ? $this->swapBytes($this->uuid)
+            : hex2bin($this->hexadecimal ?? $this->toHexadecimal());
     }
 
     #[Override]
@@ -251,6 +247,80 @@ final readonly class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
     }
 
     /**
+     * Returns the bytes of the GUID, with its first three fields in
+     * little-endian byte order
+     *
+     * @return non-empty-string
+     */
+    #[Override]
+    public function toBytes(): string
+    {
+        if ($this->bytes !== null) {
+            return $this->bytes;
+        }
+
+        /** @var non-empty-string $bytes */
+        $bytes = strlen($this->uuid) === 16 ? $this->uuid : $this->swapBytes($this->getSortKey());
+
+        return $this->bytes = $bytes;
+    }
+
+    /**
+     * @return non-empty-string
+     */
+    #[Override]
+    public function toHexadecimal(): string
+    {
+        if ($this->hexadecimal !== null) {
+            return $this->hexadecimal;
+        }
+
+        /** @var non-empty-string $hexadecimal */
+        $hexadecimal = match (strlen($this->uuid)) {
+            16 => bin2hex($this->swapBytes($this->uuid)),
+            32 => strtolower($this->uuid),
+            default => strtolower(str_replace('-', '', $this->uuid)),
+        };
+
+        return $this->hexadecimal = $hexadecimal;
+    }
+
+    /**
+     * @return non-empty-string
+     */
+    #[Override]
+    public function toString(): string
+    {
+        if ($this->string !== null) {
+            return $this->string;
+        }
+
+        // The string is made from the hexadecimal characters, which are not
+        // kept here: only a call to toHexadecimal() keeps that form.
+        switch (strlen($this->uuid)) {
+            case 16:
+                $hexadecimal = $this->hexadecimal ?? bin2hex($this->swapBytes($this->uuid));
+
+                break;
+            case 32:
+                $hexadecimal = $this->hexadecimal ?? strtolower($this->uuid);
+
+                break;
+            default:
+                /** @var lowercase-string & non-empty-string $string */
+                $string = strtolower($this->uuid);
+
+                return $this->string = $string;
+        }
+
+        return $this->string = substr($hexadecimal, 0, 8)
+            . '-' . substr($hexadecimal, 8, 4)
+            . '-' . substr($hexadecimal, 12, 4)
+            . '-' . substr($hexadecimal, 16, 4)
+            . '-' . substr($hexadecimal, 20);
+    }
+
+    /**
      * Returns an RFC 9562 variant version of this Microsoft GUID
      *
      * The new UUID returned will be of the RFC 9562 variant. If this GUID is of
@@ -259,7 +329,7 @@ final readonly class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
      */
     public function toRfc(): UuidV1 | UuidV2 | UuidV3 | UuidV4 | UuidV5 | UuidV6 | UuidV7 | UuidV8
     {
-        $bytes = $this->swapBytes($this->toBytes());
+        $bytes = $this->getSortKey();
 
         return match ($this->getVersion()) {
             Version::V1 => UuidV1::fromRawBytes($bytes),
@@ -270,35 +340,6 @@ final readonly class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
             Version::V6 => UuidV6::fromRawBytes($bytes),
             Version::V7 => UuidV7::fromRawBytes($bytes),
             Version::V8 => UuidV8::fromRawBytes($bytes),
-        };
-    }
-
-    /**
-     * @return non-empty-string
-     */
-    private function getFormat(?Format $formatToReturn): string
-    {
-        $formatOfUuid = $this->format;
-        $uuid = $this->uuid;
-
-        /** @var non-empty-string */
-        return match ($formatToReturn) {
-            Format::Bytes => match ($formatOfUuid) {
-                Format::Bytes => $uuid,
-                Format::Hex, Format::String => $this->swapBytes($this->baseGetFormat(Format::Bytes)),
-            },
-            Format::Hex => match ($formatOfUuid) {
-                Format::Bytes => bin2hex($this->swapBytes($uuid)),
-                Format::Hex, Format::String => $this->baseGetFormat(Format::Hex),
-            },
-            Format::String => match ($formatOfUuid) {
-                Format::Bytes => $this->toStringFromHex(bin2hex($this->swapBytes($uuid))),
-                Format::Hex, Format::String => $this->baseGetFormat(Format::String),
-            },
-            default => match ($formatOfUuid) {
-                Format::Bytes => BigInteger::fromBytes($this->swapBytes($uuid), false)->toBase(10),
-                Format::Hex, Format::String => $this->baseGetFormat(null),
-            },
         };
     }
 
