@@ -28,10 +28,10 @@ namespace Ramsey\Identifier\Uuid;
 use DateTimeInterface;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Service\BytesGenerator\BytesGenerator;
 use Ramsey\Identifier\Service\BytesGenerator\MonotonicBytesGenerator;
-use Ramsey\Identifier\Service\BytesGenerator\RandomSourceFailure;
-use Ramsey\Identifier\Service\BytesGenerator\TimeSourceFailure;
 use Ramsey\Identifier\TimeBasedUuidFactory;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 

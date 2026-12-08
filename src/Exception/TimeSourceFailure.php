@@ -23,15 +23,14 @@
 
 declare(strict_types=1);
 
-namespace Ramsey\Identifier\Service\Os;
+namespace Ramsey\Identifier\Exception;
 
-use LogicException;
-use Ramsey\Identifier\Exception\IdentifierException;
+use RuntimeException;
 
 /**
- * Thrown when attempting to use functionality that relies on a PHP function
- * that is not supported by the current system
+ * Thrown when the time a generator reads, or the time it must move to, is not
+ * one an identifier can have
  */
-class MissingFunction extends LogicException implements IdentifierException
+class TimeSourceFailure extends RuntimeException implements IdentifierException
 {
 }

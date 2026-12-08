@@ -25,6 +25,8 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Service\Os;
 
+use Ramsey\Identifier\Exception\MissingFunction;
+
 /**
  * An operating system interface
  */

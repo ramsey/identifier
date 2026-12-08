@@ -27,6 +27,7 @@ namespace Ramsey\Identifier\Service\Os;
 
 use DateTimeImmutable;
 use Override;
+use Ramsey\Identifier\Exception\MissingFunction;
 
 use function file_get_contents;
 use function function_exists;

@@ -23,9 +23,8 @@
 
 declare(strict_types=1);
 
-namespace Ramsey\Identifier\Service\BytesGenerator;
+namespace Ramsey\Identifier\Exception;
 
-use Ramsey\Identifier\Exception\IdentifierException;
 use RuntimeException;
 
 /**

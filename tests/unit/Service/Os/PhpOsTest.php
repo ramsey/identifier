@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Ramsey\Test\Identifier\Service\Os;
 
 use PHPUnit\Framework\Attributes\TestWith;
-use Ramsey\Identifier\Service\Os\MissingFunction;
+use Ramsey\Identifier\Exception\MissingFunction;
 use Ramsey\Identifier\Service\Os\PhpOs;
 use Ramsey\Test\Identifier\TestCase;
 use ReflectionClass;
