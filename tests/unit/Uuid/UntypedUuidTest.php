@@ -13,6 +13,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\NotConvertible;
+use Ramsey\Identifier\NodeBasedUuid;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\CannotDetermineVersion;
 use Ramsey\Identifier\Uuid\MaxUuid;
@@ -31,13 +32,17 @@ use Ramsey\Identifier\Uuid\UuidV8;
 use Ramsey\Identifier\Uuid\Variant;
 use Ramsey\Identifier\Uuid\Version;
 use Ramsey\Test\Identifier\TestCase;
+use ReflectionMethod;
+use ReflectionUnionType;
 use Throwable;
 
+use function array_map;
 use function class_exists;
 use function json_encode;
 use function serialize;
 use function sprintf;
 use function strlen;
+use function strval;
 use function unserialize;
 
 class UntypedUuidTest extends TestCase
@@ -582,5 +587,54 @@ class UntypedUuidTest extends TestCase
 
         $this->assertSame((new NilUuid())->getVariant(), $nil->getVariant());
         $this->assertSame((new MaxUuid())->getVariant(), $max->getVariant());
+    }
+
+    public function testToTypedUuidListsTheMostCommonKindsFirst(): void
+    {
+        $type = (new ReflectionMethod(UntypedUuid::class, 'toTypedUuid'))->getReturnType();
+
+        $this->assertInstanceOf(ReflectionUnionType::class, $type);
+        $this->assertSame(
+            [
+                UuidV7::class,
+                UuidV4::class,
+                UuidV1::class,
+                UuidV5::class,
+                UuidV6::class,
+                UuidV3::class,
+                NilUuid::class,
+                MicrosoftGuid::class,
+                UuidV8::class,
+                MaxUuid::class,
+                NonstandardUuid::class,
+                UuidV2::class,
+            ],
+            array_map(strval(...), $type->getTypes()),
+        );
+    }
+
+    /**
+     * @param non-empty-string $value
+     */
+    #[TestWith(['27433d43-011d-1a6a-9161-1550863792c9'])]
+    #[TestWith(['27433d43011d1a6a91611550863792c9'])]
+    #[TestWith(["\x27\x43\x3d\x43\x01\x1d\x1a\x6a\x91\x61\x15\x50\x86\x37\x92\xc9"])]
+    #[TestWith(['27433d43-011d-1a6a-c161-1550863792c9'])]
+    #[TestWith(["\x27\x43\x3d\x43\x01\x1d\x1a\x6a\xc1\x61\x15\x50\x86\x37\x92\xc9"])]
+    public function testNodeAndDateComeFromTheTypedUuidItKeeps(string $value): void
+    {
+        $uuid = new UntypedUuid($value);
+        $unused = clone $uuid;
+
+        $node = $uuid->getNode();
+        $typed = $uuid->toTypedUuid();
+
+        $this->assertSame('1550863792c9', $node);
+        $this->assertInstanceOf(NodeBasedUuid::class, $typed);
+        $this->assertSame($node, $typed->getNode());
+        $this->assertEquals($typed->getDateTime(), $uuid->getDateTime());
+        $this->assertSame($typed, $uuid->toTypedUuid());
+        $this->assertSame($unused->toString(), $typed->toString());
+        $this->assertTrue($uuid->equals($typed));
     }
 }

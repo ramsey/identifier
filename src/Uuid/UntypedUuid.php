@@ -32,6 +32,7 @@ use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\NotConvertible;
 use Ramsey\Identifier\NodeBasedUuid;
 use Ramsey\Identifier\TimeBasedUuid;
+use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\Internal\Standard;
 
 use function sprintf;
@@ -60,7 +61,13 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
     private ?Variant $variant = null;
     private Version | false | null $version = false;
 
-    private MaxUuid | MicrosoftGuid | NilUuid | NonstandardUuid | UuidV1 | UuidV2 | UuidV3 | UuidV4 | UuidV5 | UuidV6 | UuidV7 | UuidV8 | null $typedUuid = null; // phpcs:ignore Generic.Files.LineLength
+    /**
+     * The typed UUID, once it is known
+     *
+     * @var UuidV7 | UuidV4 | UuidV1 | UuidV5 | UuidV6 | UuidV3 | NilUuid | MicrosoftGuid | UuidV8 | MaxUuid
+     *     | NonstandardUuid | UuidV2 | null
+     */
+    private ?Uuid $typedUuid = null;
 
     /**
      * @param non-empty-string $uuid A representation of the UUID as a string
@@ -70,7 +77,7 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
      */
     public function __construct(private readonly string $uuid)
     {
-        if (!$this->isValid($this->uuid)) {
+        if (!$this->hasValidFormat($this->uuid)) {
             throw new InvalidArgument(sprintf('Invalid UUID: "%s"', $this->uuid));
         }
     }
@@ -81,7 +88,7 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
     #[Override]
     public function getDateTime(): DateTimeImmutable
     {
-        $uuid = $this->toTypedUuid();
+        $uuid = $this->typedUuid ?? $this->toTypedUuid();
 
         if ($uuid instanceof TimeBasedUuid) {
             return $uuid->getDateTime();
@@ -99,7 +106,7 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
     #[Override]
     public function getNode(): string
     {
-        $uuid = $this->toTypedUuid();
+        $uuid = $this->typedUuid ?? $this->toTypedUuid();
 
         if ($uuid instanceof NodeBasedUuid) {
             return $uuid->getNode();
@@ -114,11 +121,7 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
     #[Override]
     public function getVariant(): Variant
     {
-        if ($this->variant === null) {
-            $this->variant = $this->getVariantFromUuid($this->uuid);
-        }
-
-        return $this->variant;
+        return $this->variant ??= $this->getVariantFromUuid($this->uuid);
     }
 
     /**
@@ -128,15 +131,11 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
     public function getVersion(): Version
     {
         if ($this->version === false) {
-            $variant = $this->getVariant();
+            $variant = $this->variant ??= $this->getVariantFromUuid($this->uuid);
 
-            if ($variant === Variant::Rfc || $variant === Variant::Microsoft) {
-                $this->version = Version::tryFrom($this->getVersionFromUuid($this->uuid));
-            }
-
-            if ($this->version === false) {
-                $this->version = null;
-            }
+            $this->version = $variant === Variant::Rfc || $variant === Variant::Microsoft
+                ? Version::tryFrom($this->getVersionFromUuid($this->uuid))
+                : null;
         }
 
         return $this->version
@@ -153,52 +152,67 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
      * Microsoft variant, it is a MicrosoftGuid, whose toBytes() returns the
      * bytes in GUID byte order, so those bytes differ from the bytes this UUID
      * returns.
+     *
+     * The classes of the return type are listed by how often each kind of UUID
+     * is found in existing data, the most common first. PHP checks a returned
+     * object against them in that order, so the most common kinds take the
+     * fewest checks.
      */
-    public function toTypedUuid(): MaxUuid | MicrosoftGuid | NilUuid | NonstandardUuid | UuidV1 | UuidV2 | UuidV3 | UuidV4 | UuidV5 | UuidV6 | UuidV7 | UuidV8 // phpcs:ignore Generic.Files.LineLength
+    public function toTypedUuid(): UuidV7 | UuidV4 | UuidV1 | UuidV5 | UuidV6 | UuidV3 | NilUuid | MicrosoftGuid | UuidV8 | MaxUuid | NonstandardUuid | UuidV2 // phpcs:ignore Generic.Files.LineLength
     {
-        if ($this->typedUuid === null) {
-            try {
-                $version = $this->getVersion();
-            } catch (CannotDetermineVersion) {
-                $version = null;
-            }
+        if ($this->typedUuid !== null) {
+            return $this->typedUuid;
+        }
 
-            $variant = $this->getVariant();
+        try {
+            $version = $this->getVersion();
+        } catch (CannotDetermineVersion) {
+            $version = null;
+        }
 
-            $this->typedUuid = match (true) {
-                $version === Version::V1 && $variant === Variant::Rfc => new UuidV1($this->uuid),
-                $version === Version::V2 && $variant === Variant::Rfc => (
-                    static function (string $uuid): UuidV2 | NonstandardUuid {
-                        try {
-                            return new UuidV2($uuid);
-                        } catch (InvalidArgument) {
-                            return new NonstandardUuid($uuid);
-                        }
-                    }
-                )($this->uuid),
-                $version === Version::V3 && $variant === Variant::Rfc => new UuidV3($this->uuid),
-                $version === Version::V4 && $variant === Variant::Rfc => new UuidV4($this->uuid),
-                $version === Version::V5 && $variant === Variant::Rfc => new UuidV5($this->uuid),
-                $version === Version::V6 && $variant === Variant::Rfc => new UuidV6($this->uuid),
-                $version === Version::V7 && $variant === Variant::Rfc => new UuidV7($this->uuid),
-                $version === Version::V8 && $variant === Variant::Rfc => new UuidV8($this->uuid),
-                // A GUID reads a byte string in GUID byte order, so one made
-                // from this UUID's bytes would have another value. The
-                // hexadecimal form is the same for both.
-                $version !== null && $variant === Variant::Microsoft => new MicrosoftGuid(
-                    strlen($this->uuid) === 16 ? $this->toHexadecimal() : $this->uuid,
-                ),
-                $this->isMax($this->uuid) => new MaxUuid(),
-                $this->isNil($this->uuid) => new NilUuid(),
-                default => new NonstandardUuid($this->uuid),
+        $uuid = $this->uuid;
+
+        if ($version === null) {
+            return $this->typedUuid = match (true) {
+                $this->isMax($uuid) => new MaxUuid(),
+                $this->isNil($uuid) => new NilUuid(),
+                default => new NonstandardUuid($uuid),
             };
         }
 
-        return $this->typedUuid;
+        if ($this->variant === Variant::Rfc) {
+            return $this->typedUuid = match ($version) {
+                Version::V1 => new UuidV1($uuid),
+                Version::V2 => $this->toVersion2($uuid),
+                Version::V3 => new UuidV3($uuid),
+                Version::V4 => new UuidV4($uuid),
+                Version::V5 => new UuidV5($uuid),
+                Version::V6 => new UuidV6($uuid),
+                Version::V7 => new UuidV7($uuid),
+                Version::V8 => new UuidV8($uuid),
+            };
+        }
+
+        // A GUID reads a byte string in GUID byte order, so one made from this
+        // UUID's bytes would have another value. The hexadecimal form is the
+        // same for both.
+        return $this->typedUuid = new MicrosoftGuid(
+            strlen($uuid) === 16 ? $this->hexadecimal ?? $this->toHexadecimal() : $uuid,
+        );
     }
 
-    private function isValid(string $uuid): bool
+    /**
+     * Returns the version 2 UUID, or a nonstandard UUID when the value has no
+     * valid local domain
+     *
+     * @param non-empty-string $uuid
+     */
+    private function toVersion2(string $uuid): UuidV2 | NonstandardUuid
     {
-        return $this->hasValidFormat($uuid);
+        try {
+            return new UuidV2($uuid);
+        } catch (InvalidArgument) {
+            return new NonstandardUuid($uuid);
+        }
     }
 }
