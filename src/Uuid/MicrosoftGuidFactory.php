@@ -25,27 +25,23 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Uuid;
 
-use Brick\Math\BigInteger;
 use Override;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\Integer128;
 use Ramsey\Identifier\Internal\IntegerString;
 use Ramsey\Identifier\Service\BytesGenerator\BytesGenerator;
 use Ramsey\Identifier\Service\BytesGenerator\RandomBytesGenerator;
 use Ramsey\Identifier\Uuid\Internal\Binary;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 use Ramsey\Identifier\UuidFactory as UuidFactoryInterface;
-use Throwable;
 
 use function chr;
 use function is_string;
 use function ord;
 use function sprintf;
-use function str_pad;
 use function strlen;
 use function substr;
-
-use const STR_PAD_LEFT;
 
 /**
  * A factory for creating Microsoft GUIDs
@@ -98,8 +94,11 @@ final readonly class MicrosoftGuidFactory implements UuidFactoryInterface
     #[Override]
     public function createFromBytes(string $identifier): MicrosoftGuid
     {
-        /** @var MicrosoftGuid */
-        return $this->createFromBytesInternal($identifier);
+        if (strlen($identifier) === 16) {
+            return new MicrosoftGuid($identifier);
+        }
+
+        throw new InvalidArgument('The identifier must be a 16-byte octet string');
     }
 
     /**
@@ -108,8 +107,15 @@ final readonly class MicrosoftGuidFactory implements UuidFactoryInterface
     #[Override]
     public function createFromHexadecimal(string $identifier): MicrosoftGuid
     {
-        /** @var MicrosoftGuid */
-        return $this->createFromHexadecimalInternal($identifier);
+        if (strlen($identifier) === 32) {
+            try {
+                return new MicrosoftGuid($identifier);
+            } catch (InvalidArgument $exception) {
+                throw $this->chooseRefusal($identifier, $exception);
+            }
+        }
+
+        throw new InvalidArgument('The identifier must be a 32-character hexadecimal string');
     }
 
     /**
@@ -118,26 +124,23 @@ final readonly class MicrosoftGuidFactory implements UuidFactoryInterface
     #[Override]
     public function createFromInteger(int | string $identifier): MicrosoftGuid
     {
-        // A negative integer string is an integer and is refused below with a
-        // negative int.
-        if (
-            is_string($identifier)
-            && !IntegerString::isValid($identifier)
-            && !IntegerString::isNegative($identifier)
-        ) {
-            throw new InvalidArgument(sprintf('Invalid integer: "%s"', $identifier));
+        if (is_string($identifier)) {
+            // A negative integer string is an integer, so it is refused below
+            // as a negative int is.
+            if (!IntegerString::isValid($identifier) && !IntegerString::isNegative($identifier)) {
+                throw new InvalidArgument(sprintf('Invalid integer: "%s"', $identifier));
+            }
+
+            try {
+                return new MicrosoftGuid($this->swapBytes(Integer128::fromDecimal($identifier)));
+            } catch (InvalidArgument $exception) {
+                throw new InvalidArgument(sprintf('Invalid Microsoft GUID: %s', $identifier), previous: $exception);
+            }
         }
 
-        $bigInteger = BigInteger::of($identifier);
-
-        try {
-            $bytes = str_pad($bigInteger->toBytes(false), 16, "\x00", STR_PAD_LEFT);
-
-            /** @var MicrosoftGuid */
-            return $this->createFromBytesInternal($this->swapBytes($bytes));
-        } catch (Throwable $exception) {
-            throw new InvalidArgument(sprintf('Invalid Microsoft GUID: %s', $identifier), 0, $exception);
-        }
+        // An int has no more than 63 bits, so its version field is zero and it
+        // is not a GUID.
+        throw new InvalidArgument(sprintf('Invalid Microsoft GUID: %d', $identifier));
     }
 
     /**
@@ -163,8 +166,15 @@ final readonly class MicrosoftGuidFactory implements UuidFactoryInterface
     #[Override]
     public function createFromString(string $identifier): MicrosoftGuid
     {
-        /** @var MicrosoftGuid */
-        return $this->createFromStringInternal($identifier);
+        if (strlen($identifier) === 36) {
+            try {
+                return new MicrosoftGuid($identifier);
+            } catch (InvalidArgument $exception) {
+                throw $this->chooseRefusal($identifier, $exception);
+            }
+        }
+
+        throw new InvalidArgument('The identifier must be a UUID in standard string representation');
     }
 
     /**
@@ -174,12 +184,6 @@ final readonly class MicrosoftGuidFactory implements UuidFactoryInterface
     private function getVersion(): never
     {
         throw new BadMethodCall('getVersion() called out of context');
-    }
-
-    #[Override]
-    private function getUuidClass(): string
-    {
-        return MicrosoftGuid::class;
     }
 
     /**

@@ -71,8 +71,11 @@ final class UuidV8Factory implements UuidFactoryInterface
     #[Override]
     public function createFromBytes(string $identifier): UuidV8
     {
-        /** @var UuidV8 */
-        return $this->createFromBytesInternal($identifier);
+        if (strlen($identifier) === 16) {
+            return new UuidV8($identifier);
+        }
+
+        throw new InvalidArgument('The identifier must be a 16-byte octet string');
     }
 
     /**
@@ -81,8 +84,15 @@ final class UuidV8Factory implements UuidFactoryInterface
     #[Override]
     public function createFromHexadecimal(string $identifier): UuidV8
     {
-        /** @var UuidV8 */
-        return $this->createFromHexadecimalInternal($identifier);
+        if (strlen($identifier) === 32) {
+            try {
+                return new UuidV8($identifier);
+            } catch (InvalidArgument $exception) {
+                throw $this->chooseRefusal($identifier, $exception);
+            }
+        }
+
+        throw new InvalidArgument('The identifier must be a 32-character hexadecimal string');
     }
 
     /**
@@ -101,19 +111,20 @@ final class UuidV8Factory implements UuidFactoryInterface
     #[Override]
     public function createFromString(string $identifier): UuidV8
     {
-        /** @var UuidV8 */
-        return $this->createFromStringInternal($identifier);
+        if (strlen($identifier) === 36) {
+            try {
+                return new UuidV8($identifier);
+            } catch (InvalidArgument $exception) {
+                throw $this->chooseRefusal($identifier, $exception);
+            }
+        }
+
+        throw new InvalidArgument('The identifier must be a UUID in standard string representation');
     }
 
     #[Override]
     private function getVersion(): Version
     {
         return Version::Custom;
-    }
-
-    #[Override]
-    private function getUuidClass(): string
-    {
-        return UuidV8::class;
     }
 }

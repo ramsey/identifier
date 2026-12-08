@@ -25,19 +25,15 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Uuid\Internal;
 
-use Brick\Math\BigInteger;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\Integer128;
 use Ramsey\Identifier\Internal\IntegerString;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\Version;
-use Throwable;
 
 use function is_string;
 use function sprintf;
-use function str_pad;
 use function strlen;
-
-use const STR_PAD_LEFT;
 
 /**
  * Provides common methods for UUID factories
@@ -59,37 +55,28 @@ trait StandardFactory
     abstract private function getVersion(): Version;
 
     /**
-     * Returns the name of the UUID class to use when instantiating UUID
-     * instances from this trait
+     * @throws InvalidArgument
+     */
+    abstract public function createFromBytes(string $identifier): Uuid;
+
+    /**
+     * Returns the exception to throw after the UUID class refused a value that
+     * has the length of a hexadecimal string or of a string with dashes
      *
-     * @return class-string<Uuid>
+     * When the value has the form its length suggests, the UUID class refused
+     * it for its version or variant, and its own exception says so. Otherwise
+     * the exception names the form the value must have.
      */
-    abstract private function getUuidClass(): string;
-
-    /**
-     * @throws InvalidArgument
-     */
-    private function createFromBytesInternal(string $identifier): Uuid
+    private function chooseRefusal(string $identifier, InvalidArgument $refusal): InvalidArgument
     {
-        if (strlen($identifier) === 16) {
-            /** @var Uuid */
-            return new ($this->getUuidClass())($identifier);
+        if ($this->hasValidFormat($identifier)) {
+            return $refusal;
         }
 
-        throw new InvalidArgument('The identifier must be a 16-byte octet string');
-    }
-
-    /**
-     * @throws InvalidArgument
-     */
-    private function createFromHexadecimalInternal(string $identifier): Uuid
-    {
-        if (strlen($identifier) === 32 && $this->hasValidFormat($identifier)) {
-            /** @var Uuid */
-            return new ($this->getUuidClass())($identifier);
-        }
-
-        throw new InvalidArgument('The identifier must be a 32-character hexadecimal string');
+        return new InvalidArgument(match (strlen($identifier)) {
+            32 => 'The identifier must be a 32-character hexadecimal string',
+            default => 'The identifier must be a UUID in standard string representation',
+        });
     }
 
     /**
@@ -97,39 +84,25 @@ trait StandardFactory
      */
     private function createFromIntegerInternal(int | string $identifier): Uuid
     {
-        // A negative integer string is an integer and is refused below with a
-        // negative int.
-        if (
-            is_string($identifier)
-            && !IntegerString::isValid($identifier)
-            && !IntegerString::isNegative($identifier)
-        ) {
-            throw new InvalidArgument(sprintf('Invalid integer: "%s"', $identifier));
+        if (is_string($identifier)) {
+            // A negative integer string is an integer, so it is refused below
+            // as a negative int is.
+            if (!IntegerString::isValid($identifier) && !IntegerString::isNegative($identifier)) {
+                throw new InvalidArgument(sprintf('Invalid integer: "%s"', $identifier));
+            }
+
+            try {
+                return $this->createFromBytes(Integer128::fromDecimal($identifier));
+            } catch (InvalidArgument $exception) {
+                throw new InvalidArgument(
+                    sprintf('Invalid version %d UUID: %s', $this->getVersion()->value, $identifier),
+                    previous: $exception,
+                );
+            }
         }
 
-        $bigInteger = BigInteger::of($identifier);
-
-        try {
-            return $this->createFromBytesInternal(str_pad($bigInteger->toBytes(false), 16, "\x00", STR_PAD_LEFT));
-        } catch (Throwable $exception) {
-            throw new InvalidArgument(
-                sprintf('Invalid version %d UUID: %s', $this->getVersion()->value, $identifier),
-                0,
-                $exception,
-            );
-        }
-    }
-
-    /**
-     * @throws InvalidArgument
-     */
-    private function createFromStringInternal(string $identifier): Uuid
-    {
-        if (strlen($identifier) === 36 && $this->hasValidFormat($identifier)) {
-            /** @var Uuid */
-            return new ($this->getUuidClass())($identifier);
-        }
-
-        throw new InvalidArgument('The identifier must be a UUID in standard string representation');
+        // An int has no more than 63 bits, so its version field is zero and it
+        // is not a UUID of any version.
+        throw new InvalidArgument(sprintf('Invalid version %d UUID: %d', $this->getVersion()->value, $identifier));
     }
 }

@@ -43,6 +43,7 @@ use Ramsey\Identifier\Uuid\Internal\Time;
 use function bin2hex;
 use function hex2bin;
 use function pack;
+use function strlen;
 use function substr;
 
 /**
@@ -119,8 +120,11 @@ final class UuidV6Factory implements TimeBasedUuidFactory
     #[Override]
     public function createFromBytes(string $identifier): UuidV6
     {
-        /** @var UuidV6 */
-        return $this->createFromBytesInternal($identifier);
+        if (strlen($identifier) === 16) {
+            return new UuidV6($identifier);
+        }
+
+        throw new InvalidArgument('The identifier must be a 16-byte octet string');
     }
 
     /**
@@ -138,8 +142,15 @@ final class UuidV6Factory implements TimeBasedUuidFactory
     #[Override]
     public function createFromHexadecimal(string $identifier): UuidV6
     {
-        /** @var UuidV6 */
-        return $this->createFromHexadecimalInternal($identifier);
+        if (strlen($identifier) === 32) {
+            try {
+                return new UuidV6($identifier);
+            } catch (InvalidArgument $exception) {
+                throw $this->chooseRefusal($identifier, $exception);
+            }
+        }
+
+        throw new InvalidArgument('The identifier must be a 32-character hexadecimal string');
     }
 
     /**
@@ -158,19 +169,20 @@ final class UuidV6Factory implements TimeBasedUuidFactory
     #[Override]
     public function createFromString(string $identifier): UuidV6
     {
-        /** @var UuidV6 */
-        return $this->createFromStringInternal($identifier);
+        if (strlen($identifier) === 36) {
+            try {
+                return new UuidV6($identifier);
+            } catch (InvalidArgument $exception) {
+                throw $this->chooseRefusal($identifier, $exception);
+            }
+        }
+
+        throw new InvalidArgument('The identifier must be a UUID in standard string representation');
     }
 
     #[Override]
     private function getVersion(): Version
     {
         return Version::ReorderedGregorianTime;
-    }
-
-    #[Override]
-    private function getUuidClass(): string
-    {
-        return UuidV6::class;
     }
 }
