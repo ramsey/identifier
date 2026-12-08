@@ -848,4 +848,22 @@ class MicrosoftGuidTest extends TestCase
         $this->assertFalse($lesser->equals($greater));
         $this->assertFalse($greater->equals($lesser));
     }
+
+    /**
+     * @param non-empty-string $value
+     */
+    #[TestWith(['27433D43-011D-1A6A-C161-1550863792C9'])]
+    #[TestWith(['27433D43011D1A6AC1611550863792C9'])]
+    #[TestWith(["\x43\x3d\x43\x27\x1d\x01\x6a\x1a\xc1\x61\x15\x50\x86\x37\x92\xc9"])]
+    public function testKeepsTheNodeOnceItIsRead(string $value): void
+    {
+        $guid = new MicrosoftGuid($value);
+        $other = clone $guid;
+
+        $this->assertSame('1550863792c9', $guid->getNode());
+        $this->assertNotEquals($other, $guid);
+        $this->assertSame('1550863792c9', $guid->getNode());
+        $this->assertSame('1550863792c9', $other->getNode());
+        $this->assertEquals($other, $guid);
+    }
 }

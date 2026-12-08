@@ -25,6 +25,9 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Uuid\Internal;
 
+use function bin2hex;
+use function strlen;
+use function strtolower;
 use function substr;
 
 /**
@@ -36,11 +39,32 @@ use function substr;
 trait NodeBased
 {
     /**
+     * The node as 12 hexadecimal characters in lowercase, once it is known
+     *
+     * @var non-empty-string | null
+     */
+    private ?string $node = null;
+
+    /**
      * @return non-empty-string
      */
     public function getNode(): string
     {
-        /** @var non-empty-string */
-        return substr($this->hexadecimal ?? $this->toHexadecimal(), -12);
+        if ($this->node !== null) {
+            return $this->node;
+        }
+
+        // The node is the last 6 bytes of the UUID, in every form and in both
+        // byte orders.
+        $kept = $this->string ?? $this->hexadecimal;
+
+        /** @var non-empty-string $node */
+        $node = match (true) {
+            $kept !== null => substr($kept, -12),
+            strlen($this->uuid) === 16 => bin2hex(substr($this->uuid, 10)),
+            default => strtolower(substr($this->uuid, -12)),
+        };
+
+        return $this->node = $node;
     }
 }

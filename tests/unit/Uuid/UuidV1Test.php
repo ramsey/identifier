@@ -23,6 +23,7 @@ class UuidV1Test extends TestCase
 {
     use UuidComparisonTests;
     use UuidKeptFormsTests;
+    use UuidKeptNodeTests;
 
     private const string UUID_V1_STRING = '27433d43-011d-1a6a-9161-1550863792c9';
     private const string UUID_V1_HEX = '27433d43011d1a6a91611550863792c9';
