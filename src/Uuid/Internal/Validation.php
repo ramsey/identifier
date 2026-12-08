@@ -40,8 +40,8 @@ use function substr;
  * A utility providing common validation functionality for UUIDs
  *
  * Each method takes a UUID as 16 bytes, as 32 hexadecimal characters, or as
- * the 36 characters of its string form, and tells the three apart by the
- * length of the value.
+ * the 36 characters of its string form, and finds which of the three it has
+ * from the length of the value.
  *
  * @internal Not intended for use outside ramsey/identifier; may change without
  *     notice.
