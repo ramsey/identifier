@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Ramsey\Test\Identifier\Uuid;
 
+use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Ulid\Ulid;
 use Ramsey\Test\Identifier\ComparisonTests;
+
+use function strtoupper;
 
 /**
  * Adds the comparison cases that every UUID shares
@@ -13,6 +16,34 @@ use Ramsey\Test\Identifier\ComparisonTests;
 trait UuidComparisonTests
 {
     use ComparisonTests;
+
+    #[TestWith(['from a string'])]
+    #[TestWith(['from a hexadecimal string'])]
+    public function testComparisonOfTwoValuesInTheSameTextFormConvertsNothing(string $subject): void
+    {
+        $uuid = static::comparisonSubjects()[$subject];
+        $other = clone $uuid;
+        $unused = clone $uuid;
+
+        $this->assertTrue($uuid->equals($other));
+        $this->assertSame(0, $uuid->compareTo($other));
+        $this->assertEquals($unused, $uuid);
+        $this->assertEquals($unused, $other);
+    }
+
+    #[TestWith(['from a string'])]
+    #[TestWith(['from a hexadecimal string'])]
+    public function testComparisonOfTwoValuesInTheSameTextFormIgnoresTheCaseOfLetters(string $subject): void
+    {
+        $uuid = static::comparisonSubjects()[$subject];
+        $text = $subject === 'from a string' ? $uuid->toString() : $uuid->toHexadecimal();
+        $other = new ($uuid::class)(strtoupper($text));
+
+        $this->assertTrue($uuid->equals($other));
+        $this->assertTrue($other->equals($uuid));
+        $this->assertSame(0, $uuid->compareTo($other));
+        $this->assertSame(0, $other->compareTo($uuid));
+    }
 
     /**
      * @return array<string, Ulid>

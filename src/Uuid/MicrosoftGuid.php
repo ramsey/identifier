@@ -29,6 +29,7 @@ use DateTimeImmutable;
 use Override;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Exception\NotComparable;
 use Ramsey\Identifier\Exception\NotConvertible;
 use Ramsey\Identifier\NodeBasedUuid;
 use Ramsey\Identifier\TimeBasedUuid;
@@ -43,6 +44,7 @@ use function hexdec;
 use function is_string;
 use function sprintf;
 use function str_replace;
+use function strcasecmp;
 use function strlen;
 use function strtolower;
 use function substr;
@@ -137,6 +139,28 @@ final class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
         }
 
         $this->__construct($data['guid']);
+    }
+
+    /**
+     * @return int<-1, 1>
+     *
+     * @throws NotComparable when the other value is not an identifier or a
+     *     string in the identifier's own string form
+     */
+    #[Override]
+    public function compareTo(mixed $other): int
+    {
+        // The bytes of a GUID are not in the order of its value, so only two
+        // GUIDs in the same text form have a shorter comparison.
+        if ($other instanceof self) {
+            $length = strlen($this->uuid);
+
+            if ($length !== 16 && $length === strlen($other->uuid)) {
+                return strcasecmp($this->uuid, $other->uuid) <=> 0;
+            }
+        }
+
+        return $this->compareBySortKey($other);
     }
 
     /**

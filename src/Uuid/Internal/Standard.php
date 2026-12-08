@@ -28,6 +28,7 @@ namespace Ramsey\Identifier\Uuid\Internal;
 use Identifier\Identifier;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Exception\NotComparable;
 use Ramsey\Identifier\Internal\ComparesBySortKey;
 use Ramsey\Identifier\Internal\Integer128;
 use Ramsey\Identifier\Uuid;
@@ -40,6 +41,8 @@ use function ord;
 use function preg_match;
 use function sprintf;
 use function str_replace;
+use function strcasecmp;
+use function strcmp;
 use function strlen;
 use function strtolower;
 use function substr;
@@ -125,6 +128,46 @@ trait Standard
         }
 
         $this->__construct($data['uuid']);
+    }
+
+    /**
+     * @return int<-1, 1>
+     *
+     * @throws NotComparable when the other value is not an identifier or a
+     *     string in the identifier's own string form
+     */
+    #[Override]
+    public function compareTo(mixed $other): int
+    {
+        if ($other instanceof self) {
+            $length = strlen($this->uuid);
+
+            // Two values in the same text form have their digits in the same
+            // places, so the order of the text is the order of the values.
+            if ($length !== 16 && $length === strlen($other->uuid)) {
+                return strcasecmp($this->uuid, $other->uuid) <=> 0;
+            }
+
+            return strcmp($this->bytes ?? $this->toBytes(), $other->bytes ?? $other->toBytes()) <=> 0;
+        }
+
+        return $this->compareBySortKey($other);
+    }
+
+    #[Override]
+    public function equals(mixed $other): bool
+    {
+        if ($other instanceof self) {
+            $length = strlen($this->uuid);
+
+            if ($length !== 16 && $length === strlen($other->uuid)) {
+                return strcasecmp($this->uuid, $other->uuid) === 0;
+            }
+
+            return ($this->bytes ?? $this->toBytes()) === ($other->bytes ?? $other->toBytes());
+        }
+
+        return $this->equalsBySortKey($other);
     }
 
     /**

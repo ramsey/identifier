@@ -818,4 +818,34 @@ class MicrosoftGuidTest extends TestCase
             (string) $guid->toInteger(),
         );
     }
+
+    /**
+     * @param non-empty-string $lesser
+     * @param non-empty-string $greater
+     */
+    #[TestWith(['00000001-0000-4000-c000-00000000000a', '01000000-0000-4000-C000-00000000000A'])]
+    #[TestWith(['00000001000040008000000000000A00', '0100000000004000800000000000000a'])]
+    #[TestWith(['00000001-0000-4000-c000-000000000000', '0100000000004000c000000000000000'])]
+    #[TestWith([
+        "\x01\x00\x00\x00\x00\x00\x00\x40\xc0\x00\x00\x00\x00\x00\x00\x00",
+        '01000000-0000-4000-c000-000000000000',
+    ])]
+    #[TestWith([
+        '00000001-0000-4000-c000-000000000000',
+        "\x00\x00\x00\x01\x00\x00\x00\x40\xc0\x00\x00\x00\x00\x00\x00\x00",
+    ])]
+    #[TestWith([
+        "\x01\x00\x00\x00\x00\x00\x00\x40\xc0\x00\x00\x00\x00\x00\x00\x00",
+        "\x00\x00\x00\x01\x00\x00\x00\x40\xc0\x00\x00\x00\x00\x00\x00\x00",
+    ])]
+    public function testCompareToOrdersTwoValuesOfTheClassInAnyForms(string $lesser, string $greater): void
+    {
+        $lesser = new MicrosoftGuid($lesser);
+        $greater = new MicrosoftGuid($greater);
+
+        $this->assertSame(-1, $lesser->compareTo($greater));
+        $this->assertSame(1, $greater->compareTo($lesser));
+        $this->assertFalse($lesser->equals($greater));
+        $this->assertFalse($greater->equals($lesser));
+    }
 }

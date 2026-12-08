@@ -429,4 +429,37 @@ class UuidV4Test extends TestCase
 
         new UuidV4('0000000-0000-0400-0800-000000000000-');
     }
+
+    /**
+     * @param non-empty-string $lesser
+     * @param non-empty-string $greater
+     */
+    #[TestWith(['a7433d43-011d-4a6a-9161-1550863792c9', 'B7433D43-011D-4A6A-9161-1550863792C9'])]
+    #[TestWith(['A7433D43-011D-4A6A-9161-1550863792C9', 'b7433d43-011d-4a6a-9161-1550863792c9'])]
+    #[TestWith(['a7433d43011d4a6a91611550863792c9', 'B7433D43011D4A6A91611550863792C9'])]
+    #[TestWith(['A7433D43011D4A6A91611550863792C9', 'b7433d43011d4a6a91611550863792c9'])]
+    #[TestWith(['27433d43-011d-4a6a-9161-1550863792c9', '27433D43011D4A6A91611550863792CA'])]
+    #[TestWith(['27433D43011D4A6A91611550863792C9', '27433d43-011d-4a6a-9161-1550863792ca'])]
+    #[TestWith([
+        "\x27\x43\x3d\x43\x01\x1d\x4a\x6a\x91\x61\x15\x50\x86\x37\x92\xc9",
+        '27433D43-011D-4A6A-9161-1550863792CA',
+    ])]
+    #[TestWith([
+        '27433D43011D4A6A91611550863792C8',
+        "\x27\x43\x3d\x43\x01\x1d\x4a\x6a\x91\x61\x15\x50\x86\x37\x92\xc9",
+    ])]
+    #[TestWith([
+        "\x27\x43\x3d\x43\x01\x1d\x4a\x6a\x91\x61\x15\x50\x86\x37\x92\xc9",
+        "\x27\x43\x3d\x43\x01\x1d\x4a\x6a\x91\x61\x15\x50\x86\x37\x92\xca",
+    ])]
+    public function testCompareToOrdersTwoValuesOfTheClassInAnyForms(string $lesser, string $greater): void
+    {
+        $lesser = new Uuid\UuidV4($lesser);
+        $greater = new Uuid\UuidV4($greater);
+
+        $this->assertSame(-1, $lesser->compareTo($greater));
+        $this->assertSame(1, $greater->compareTo($lesser));
+        $this->assertFalse($lesser->equals($greater));
+        $this->assertFalse($greater->equals($lesser));
+    }
 }
