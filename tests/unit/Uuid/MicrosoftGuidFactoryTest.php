@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Ramsey\Test\Identifier\Uuid;
 
 use Brick\Math\BigInteger;
+use DateTimeInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Service\BytesGenerator\BytesGenerator;
+use Ramsey\Identifier\Service\BytesGenerator\FixedBytesGenerator;
 use Ramsey\Identifier\Uuid\MicrosoftGuidFactory;
 use Ramsey\Identifier\Uuid\UuidFactory;
 use Ramsey\Identifier\Uuid\UuidV1;
@@ -39,6 +42,43 @@ class MicrosoftGuidFactoryTest extends TestCase
 
         $this->assertSame(Variant::Microsoft, $guid->getVariant());
         $this->assertSame(Version::Random, $guid->getVersion());
+    }
+
+    public function testCreateAppliesTheVersionAndVariantInGuidByteOrder(): void
+    {
+        $factory = new MicrosoftGuidFactory(
+            new FixedBytesGenerator("\x01\x02\x03\x04\x05\x06\xf7\x08\xff\x0a\x0b\x0c\x0d\x0e\x0f\x10"),
+        );
+
+        $guid = $factory->create();
+
+        $this->assertSame("\x04\x03\x02\x01\x06\x05\x08\x47\xdf\x0a\x0b\x0c\x0d\x0e\x0f\x10", $guid->toBytes());
+        $this->assertSame('01020304-0506-4708-df0a-0b0c0d0e0f10', $guid->toString());
+        $this->assertSame(Variant::Microsoft, $guid->getVariant());
+        $this->assertSame(Version::Random, $guid->getVersion());
+
+        $factory = new MicrosoftGuidFactory(
+            new FixedBytesGenerator("\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"),
+        );
+
+        $this->assertSame('00000000-0000-4000-c000-000000000000', $factory->create()->toString());
+    }
+
+    public function testCreateThrowsWhenTheBytesGeneratorDoesNotReturn16Bytes(): void
+    {
+        $factory = new MicrosoftGuidFactory(new class implements BytesGenerator {
+            public function bytes(int $length = 16, ?DateTimeInterface $dateTime = null): string
+            {
+                return "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f";
+            }
+        });
+
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage(
+            'When applying the version and variant bits, the bytes must be a 16-byte octet string',
+        );
+
+        $factory->create();
     }
 
     public function testCreateFromBytes(): void

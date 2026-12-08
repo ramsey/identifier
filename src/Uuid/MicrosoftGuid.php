@@ -42,6 +42,7 @@ use function bin2hex;
 use function hex2bin;
 use function hexdec;
 use function is_string;
+use function ord;
 use function sprintf;
 use function str_replace;
 use function strcasecmp;
@@ -99,6 +100,22 @@ final class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
      */
     public function __construct(private readonly string $uuid)
     {
+        // The bytes of a GUID have the version in the high bits of the eighth
+        // byte, and the variant in the ninth, as every form has.
+        if (strlen($this->uuid) === 16) {
+            $version = Version::tryFrom(ord($this->uuid[7]) >> 4);
+            $variant = ord($this->uuid[8]) >> 5;
+
+            if ($version === null || $variant < 4 || $variant > 6) {
+                throw new InvalidArgument(sprintf('Invalid Microsoft GUID: "%s"', $this->uuid));
+            }
+
+            $this->variant = $variant === 6 ? Variant::Microsoft : Variant::Rfc;
+            $this->version = $version;
+
+            return;
+        }
+
         $variant = null;
         $version = null;
 

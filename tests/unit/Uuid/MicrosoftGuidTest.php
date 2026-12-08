@@ -18,6 +18,7 @@ use Ramsey\Identifier\Uuid\Variant;
 use Ramsey\Identifier\Uuid\Version;
 use Ramsey\Test\Identifier\TestCase;
 
+use function chr;
 use function hex2bin;
 use function json_encode;
 use function serialize;
@@ -865,5 +866,65 @@ class MicrosoftGuidTest extends TestCase
         $this->assertSame('1550863792c9', $guid->getNode());
         $this->assertSame('1550863792c9', $other->getNode());
         $this->assertEquals($other, $guid);
+    }
+
+    /**
+     * @param int<0, 255> $versionByte
+     * @param int<0, 255> $variantByte
+     */
+    #[DataProvider('guidBytesProvider')]
+    public function testConstructorReadsTheVersionAndVariantOfBytes(
+        int $versionByte,
+        int $variantByte,
+        ?Version $version,
+        ?Variant $variant,
+    ): void {
+        $bytes = "\x01\x02\x03\x04\x05\x06\x07" . chr($versionByte) . chr($variantByte)
+            . "\x0a\x0b\x0c\x0d\x0e\x0f\x10";
+
+        if ($version === null || $variant === null) {
+            $this->expectException(InvalidArgument::class);
+            $this->expectExceptionMessage(sprintf('Invalid Microsoft GUID: "%s"', $bytes));
+        }
+
+        $guid = new MicrosoftGuid($bytes);
+
+        $this->assertSame($version, $guid->getVersion());
+        $this->assertSame($variant, $guid->getVariant());
+        $this->assertSame($bytes, $guid->toBytes());
+        $this->assertSame(
+            sprintf('04030201-0605-%02x07-%02x0a-0b0c0d0e0f10', $versionByte, $variantByte),
+            $guid->toString(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{int<0, 255>, int<0, 255>, Version | null, Variant | null}>
+     */
+    public static function guidBytesProvider(): iterable
+    {
+        $variants = [
+            0x00 => null,
+            0x7f => null,
+            0x80 => Variant::Rfc,
+            0x9f => Variant::Rfc,
+            0xa0 => Variant::Rfc,
+            0xbf => Variant::Rfc,
+            0xc0 => Variant::Microsoft,
+            0xdf => Variant::Microsoft,
+            0xe0 => null,
+            0xff => null,
+        ];
+
+        foreach ([0x0f, 0x10, 0x1f, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x8f, 0x90, 0xf0] as $versionByte) {
+            foreach ($variants as $variantByte => $variant) {
+                yield sprintf('version byte %02x, variant byte %02x', $versionByte, $variantByte) => [
+                    $versionByte,
+                    $variantByte,
+                    Version::tryFrom($versionByte >> 4),
+                    $variant,
+                ];
+            }
+        }
     }
 }

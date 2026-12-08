@@ -37,9 +37,12 @@ use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 use Ramsey\Identifier\UuidFactory as UuidFactoryInterface;
 use Throwable;
 
+use function chr;
 use function is_string;
+use function ord;
 use function sprintf;
 use function str_pad;
+use function strlen;
 use function substr;
 
 use const STR_PAD_LEFT;
@@ -65,13 +68,28 @@ final readonly class MicrosoftGuidFactory implements UuidFactoryInterface
     {
     }
 
+    /**
+     * @throws InvalidArgument when the bytes generator does not return 16 bytes
+     */
     #[Override]
     public function create(): MicrosoftGuid
     {
         $bytes = $this->bytesGenerator->bytes();
-        $bytes = Binary::applyVersionAndVariant($bytes, Version::Random, Variant::Microsoft);
 
-        return new MicrosoftGuid($this->swapBytes($bytes));
+        if (strlen($bytes) !== 16) {
+            throw new InvalidArgument(
+                'When applying the version and variant bits, the bytes must be a 16-byte octet string',
+            );
+        }
+
+        // The first three fields are in little-endian byte order, so the
+        // version is in the eighth byte.
+        return new MicrosoftGuid(
+            $bytes[3] . $bytes[2] . $bytes[1] . $bytes[0] . $bytes[5] . $bytes[4] . $bytes[7]
+            . chr(ord($bytes[6]) & 0x0f | 0x40)
+            . chr(ord($bytes[8]) & 0x1f | 0xc0)
+            . substr($bytes, 9),
+        );
     }
 
     /**
