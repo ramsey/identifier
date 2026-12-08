@@ -75,6 +75,11 @@ class MicrosoftGuidTest extends TestCase
             // This is 15 bytes:
             ['value' => "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"],
 
+            // These are 15 and 17 bytes, with a version and a variant in the
+            // bytes where 16 bytes of a GUID have them:
+            ['value' => "\x43\x3d\x43\x27\x1d\x01\x6a\x1a\xd1\x61\x15\x50\x86\x37\x92"],
+            ['value' => "\x43\x3d\x43\x27\x1d\x01\x6a\x1a\xd1\x61\x15\x50\x86\x37\x92\xc9\x00"],
+
             // These contain invalid characters:
             ['value' => '00000000-0000-0000-0000-00000000000g'],
             ['value' => '0000000000000000000000000000000g'],
@@ -518,6 +523,19 @@ class MicrosoftGuidTest extends TestCase
     public function testToStringIsInLowercaseBeforeAnyOtherFormIsKept(string $value): void
     {
         $this->assertSame('27433d43-011d-1a6a-d161-1550863792c9', (new MicrosoftGuid($value))->toString());
+    }
+
+    /**
+     * @param non-empty-string $value
+     */
+    #[TestWith(['27433D43-011D-1A6A-D161-1550863792C9'])]
+    #[TestWith(['27433D43011D1A6AD1611550863792C9'])]
+    public function testToHexadecimalAndTheNodeAreInLowercase(string $value): void
+    {
+        $guid = new MicrosoftGuid($value);
+
+        $this->assertSame('27433d43011d1a6ad1611550863792c9', $guid->toHexadecimal());
+        $this->assertSame('1550863792c9', $guid->getNode());
     }
 
     /**

@@ -462,4 +462,16 @@ class UuidV4Test extends TestCase
         $this->assertFalse($lesser->equals($greater));
         $this->assertFalse($greater->equals($lesser));
     }
+
+    public function testTwoValuesFromBytesThatDifferOnlyInTheCaseOfALetterAreNotEqual(): void
+    {
+        // The first byte is "A" in one value and "a" in the other.
+        $uppercase = new Uuid\UuidV4("\x41\x43\x3d\x43\x01\x1d\x4a\x6a\x91\x61\x15\x50\x86\x37\x92\xc9");
+        $lowercase = new Uuid\UuidV4("\x61\x43\x3d\x43\x01\x1d\x4a\x6a\x91\x61\x15\x50\x86\x37\x92\xc9");
+
+        $this->assertFalse($uppercase->equals($lowercase));
+        $this->assertFalse($lowercase->equals($uppercase));
+        $this->assertSame(-1, $uppercase->compareTo($lowercase));
+        $this->assertSame(1, $lowercase->compareTo($uppercase));
+    }
 }
