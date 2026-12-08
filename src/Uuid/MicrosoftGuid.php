@@ -204,12 +204,18 @@ final class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
      *
      * @throws BadMethodCall when called on a GUID that does not support local
      *     domain values
+     * @throws NotConvertible when the local domain value of this GUID is not
+     *     one of the {@see DceDomain} cases
      */
     public function getLocalDomain(): DceDomain
     {
-        /** @var DceDomain */
         return match ($this->getVersion()) {
-            Version::DceSecurity => $this->getLocalDomainFromUuid($this->uuid),
+            Version::DceSecurity => $this->getLocalDomainFromUuid($this->uuid)
+                ?? throw new NotConvertible(sprintf(
+                    'Unknown local domain value %d in GUID "%s"',
+                    ord($this->toBytes()[9]),
+                    $this->toString(),
+                )),
             default => throw new BadMethodCall(sprintf(
                 'Version %d GUIDs do not contain local domain values',
                 $this->getVersion()->value,

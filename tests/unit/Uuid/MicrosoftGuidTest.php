@@ -688,6 +688,34 @@ class MicrosoftGuidTest extends TestCase
         $this->guidWithString->getLocalDomain();
     }
 
+    /**
+     * @param non-empty-string $value
+     */
+    #[DataProvider('guidsWithUnknownLocalDomainProvider')]
+    public function testGetLocalDomainThrowsExceptionForUnknownLocalDomain(string $value): void
+    {
+        $guid = new MicrosoftGuid($value);
+
+        $this->expectException(NotConvertible::class);
+        $this->expectExceptionMessage(
+            'Unknown local domain value 3 in GUID "00000000-0000-2000-8003-000000000000"',
+        );
+
+        $guid->getLocalDomain();
+    }
+
+    /**
+     * @return array<string, array{non-empty-string}>
+     */
+    public static function guidsWithUnknownLocalDomainProvider(): array
+    {
+        return [
+            'string' => ['00000000-0000-2000-8003-000000000000'],
+            'hexadecimal' => ['00000000000020008003000000000000'],
+            'bytes' => ["\x00\x00\x00\x00\x00\x00\x00\x20\x80\x03\x00\x00\x00\x00\x00\x00"],
+        ];
+    }
+
     public function testGetLocalIdentifierThrowsException(): void
     {
         $this->expectException(BadMethodCall::class);

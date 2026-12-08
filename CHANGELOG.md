@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - `getDateTime()` on a Snowflake returns a date-time when the Snowflake's timestamp and its epoch offset add up to more than the largest native integer, as for a `GenericSnowflake` of `9223372036854775807` with an epoch offset of `PHP_INT_MAX`.
 - `Ramsey\Identifier\Ulid\UlidFactory::createFromString()` returns a `NilUlid` for a nil value written with the letter O, such as `OOOOOOOOOOOOOOOOOOOOOOOOOO`.
 - `create()` on `Ramsey\Identifier\Uuid\UuidV1Factory`, `UuidV2Factory`, and `UuidV6Factory` throws `InvalidArgument` with a message that names the address when a `Ramsey\Identifier\Service\Nic\Nic` returns an address that is not 1 to 12 hexadecimal characters.
+- `Ramsey\Identifier\Uuid\MicrosoftGuid::getLocalDomain()` throws `Ramsey\Identifier\Exception\NotConvertible` for a version 2 GUID whose local domain value is not a `Ramsey\Identifier\Uuid\DceDomain` case.
 
 ## [0.2.0] - 2026-11-24
 
