@@ -340,7 +340,7 @@ final class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
         // kept here: only a call to toHexadecimal() keeps that form.
         switch (strlen($this->uuid)) {
             case 16:
-                $hexadecimal = bin2hex($this->swapBytes($this->uuid));
+                $hexadecimal = $this->hexadecimal ?? bin2hex($this->swapBytes($this->uuid));
 
                 break;
             case 32:
