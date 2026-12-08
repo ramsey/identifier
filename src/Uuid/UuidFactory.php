@@ -25,10 +25,10 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Uuid;
 
-use Brick\Math\BigInteger;
 use DateTimeInterface;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\Integer128;
 use Ramsey\Identifier\Internal\IntegerString;
 use Ramsey\Identifier\Service\Dce\DceIdentifierNotFound;
 use Ramsey\Identifier\Uuid;
@@ -39,10 +39,7 @@ use function is_int;
 use function is_string;
 use function pack;
 use function sprintf;
-use function str_pad;
 use function strlen;
-
-use const STR_PAD_LEFT;
 
 /**
  * A factory that generates UUIDs
@@ -52,21 +49,21 @@ final class UuidFactory implements UuidFactoryInterface
     use Validation;
 
     public function __construct(
-        private readonly UuidV1Factory $v1Factory = new UuidV1Factory(),
-        private readonly UuidV2Factory $v2Factory = new UuidV2Factory(),
-        private readonly UuidV3Factory $v3Factory = new UuidV3Factory(),
-        private readonly UuidV4Factory $v4Factory = new UuidV4Factory(),
-        private readonly UuidV5Factory $v5Factory = new UuidV5Factory(),
-        private readonly UuidV6Factory $v6Factory = new UuidV6Factory(),
-        private readonly UuidV7Factory $v7Factory = new UuidV7Factory(),
-        private readonly UuidV8Factory $v8Factory = new UuidV8Factory(),
+        private ?UuidV1Factory $v1Factory = null,
+        private ?UuidV2Factory $v2Factory = null,
+        private ?UuidV3Factory $v3Factory = null,
+        private ?UuidV4Factory $v4Factory = null,
+        private ?UuidV5Factory $v5Factory = null,
+        private ?UuidV6Factory $v6Factory = null,
+        private ?UuidV7Factory $v7Factory = null,
+        private ?UuidV8Factory $v8Factory = null,
     ) {
     }
 
     #[Override]
     public function create(): UuidV4
     {
-        return $this->v4Factory->create();
+        return ($this->v4Factory ??= new UuidV4Factory())->create();
     }
 
     /**
@@ -101,35 +98,29 @@ final class UuidFactory implements UuidFactoryInterface
     #[Override]
     public function createFromInteger(int | string $identifier): UntypedUuid
     {
-        if (is_string($identifier)) {
-            if (IntegerString::isNegative($identifier)) {
-                throw new InvalidArgument('Unable to create a UUID from a negative integer');
-            }
-
-            if (!IntegerString::isValid($identifier)) {
-                throw new InvalidArgument(sprintf('Invalid integer: "%s"', $identifier));
-            }
-
-            if (IntegerString::fitsNativeInteger($identifier)) {
-                $identifier = (int) $identifier;
-            }
-        }
-
         if (is_int($identifier)) {
             if ($identifier < 0) {
                 throw new InvalidArgument('Unable to create a UUID from a negative integer');
             }
 
-            $bytes = pack('J', $identifier);
-        } else {
-            $bytes = BigInteger::of($identifier)->toBytes(false);
-
-            if (strlen($bytes) > 16) {
-                throw new InvalidArgument(sprintf('Invalid UUID: %s', $identifier));
-            }
+            return new UntypedUuid("\x00\x00\x00\x00\x00\x00\x00\x00" . pack('J', $identifier));
         }
 
-        return $this->createFromBytes(str_pad($bytes, 16, "\x00", STR_PAD_LEFT));
+        if (IntegerString::isNegative($identifier)) {
+            throw new InvalidArgument('Unable to create a UUID from a negative integer');
+        }
+
+        if (!IntegerString::isValid($identifier)) {
+            throw new InvalidArgument(sprintf('Invalid integer: "%s"', $identifier));
+        }
+
+        try {
+            $bytes = Integer128::fromDecimal($identifier);
+        } catch (InvalidArgument $exception) {
+            throw new InvalidArgument(sprintf('Invalid UUID: %s', $identifier), previous: $exception);
+        }
+
+        return new UntypedUuid($bytes);
     }
 
     /**
@@ -181,7 +172,7 @@ final class UuidFactory implements UuidFactoryInterface
         ?int $clockSequence = null,
         ?DateTimeInterface $dateTime = null,
     ): UuidV1 {
-        return $this->v1Factory->create($node, $clockSequence, $dateTime);
+        return ($this->v1Factory ??= new UuidV1Factory())->create($node, $clockSequence, $dateTime);
     }
 
     /**
@@ -215,7 +206,8 @@ final class UuidFactory implements UuidFactoryInterface
         ?int $clockSequence = null,
         ?DateTimeInterface $dateTime = null,
     ): UuidV2 {
-        return $this->v2Factory->create($localDomain, $localIdentifier, $node, $clockSequence, $dateTime);
+        return ($this->v2Factory ??= new UuidV2Factory())
+            ->create($localDomain, $localIdentifier, $node, $clockSequence, $dateTime);
     }
 
     /**
@@ -239,7 +231,7 @@ final class UuidFactory implements UuidFactoryInterface
             };
         }
 
-        return $this->v3Factory->create($namespace, $name);
+        return ($this->v3Factory ??= new UuidV3Factory())->create($namespace, $name);
     }
 
     /**
@@ -247,7 +239,7 @@ final class UuidFactory implements UuidFactoryInterface
      */
     public function v4(): UuidV4
     {
-        return $this->v4Factory->create();
+        return ($this->v4Factory ??= new UuidV4Factory())->create();
     }
 
     /**
@@ -271,7 +263,7 @@ final class UuidFactory implements UuidFactoryInterface
             };
         }
 
-        return $this->v5Factory->create($namespace, $name);
+        return ($this->v5Factory ??= new UuidV5Factory())->create($namespace, $name);
     }
 
     /**
@@ -294,7 +286,7 @@ final class UuidFactory implements UuidFactoryInterface
         ?int $clockSequence = null,
         ?DateTimeInterface $dateTime = null,
     ): UuidV6 {
-        return $this->v6Factory->create($node, $clockSequence, $dateTime);
+        return ($this->v6Factory ??= new UuidV6Factory())->create($node, $clockSequence, $dateTime);
     }
 
     /**
@@ -307,7 +299,7 @@ final class UuidFactory implements UuidFactoryInterface
      */
     public function v7(?DateTimeInterface $dateTime = null): UuidV7
     {
-        return $this->v7Factory->create($dateTime);
+        return ($this->v7Factory ??= new UuidV7Factory())->create($dateTime);
     }
 
     /**
@@ -328,6 +320,6 @@ final class UuidFactory implements UuidFactoryInterface
      */
     public function v8(string $bytes): UuidV8
     {
-        return $this->v8Factory->create($bytes);
+        return ($this->v8Factory ??= new UuidV8Factory())->create($bytes);
     }
 }

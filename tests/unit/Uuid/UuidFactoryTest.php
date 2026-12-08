@@ -8,6 +8,8 @@ use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Service\BytesGenerator\FixedBytesGenerator;
+use Ramsey\Identifier\Service\Nic\StaticNic;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\DceDomain;
 use Ramsey\Identifier\Uuid\MaxUuid;
@@ -16,15 +18,21 @@ use Ramsey\Identifier\Uuid\NilUuid;
 use Ramsey\Identifier\Uuid\NonstandardUuid;
 use Ramsey\Identifier\Uuid\UuidFactory;
 use Ramsey\Identifier\Uuid\UuidV1;
+use Ramsey\Identifier\Uuid\UuidV1Factory;
 use Ramsey\Identifier\Uuid\UuidV2;
+use Ramsey\Identifier\Uuid\UuidV2Factory;
 use Ramsey\Identifier\Uuid\UuidV3;
 use Ramsey\Identifier\Uuid\UuidV4;
+use Ramsey\Identifier\Uuid\UuidV4Factory;
 use Ramsey\Identifier\Uuid\UuidV5;
 use Ramsey\Identifier\Uuid\UuidV6;
+use Ramsey\Identifier\Uuid\UuidV6Factory;
 use Ramsey\Identifier\Uuid\UuidV7;
+use Ramsey\Identifier\Uuid\UuidV7Factory;
 use Ramsey\Identifier\Uuid\UuidV8;
 use Ramsey\Identifier\Uuid\Version;
 use Ramsey\Test\Identifier\TestCase;
+use ReflectionMethod;
 
 use function sprintf;
 use function substr;
@@ -653,5 +661,91 @@ class UuidFactoryTest extends TestCase
         $uuid = new UuidV4($input);
 
         $this->assertSame('27433d43011d4a6a91611550863792c9', $uuid->toHexadecimal());
+    }
+
+    public function testBuildsAVersionFactoryOnlyWhenItIsNeeded(): void
+    {
+        $factory = new UuidFactory();
+        $unused = new UuidFactory();
+
+        $this->assertEquals($unused, $factory);
+
+        $factory->createFromString('27433d43-011d-4a6a-9161-1550863792c9');
+        $factory->max();
+        $factory->nil();
+
+        $this->assertEquals($unused, $factory);
+
+        $factory->v4();
+
+        $this->assertNotEquals($unused, $factory);
+        $this->assertEquals(new UuidFactory(v4Factory: new UuidV4Factory()), $factory);
+
+        $factory->create();
+
+        $this->assertEquals(new UuidFactory(v4Factory: new UuidV4Factory()), $factory);
+    }
+
+    public function testEveryVersionFactoryMayBeNull(): void
+    {
+        foreach ((new ReflectionMethod(UuidFactory::class, '__construct'))->getParameters() as $parameter) {
+            $this->assertTrue($parameter->allowsNull(), $parameter->getName());
+            $this->assertTrue($parameter->isDefaultValueAvailable(), $parameter->getName());
+            $this->assertNull($parameter->getDefaultValue(), $parameter->getName());
+        }
+
+        $factory = new UuidFactory(null, null, null, null, null, null, null, null);
+        $namespace = $factory->v4();
+
+        $this->assertSame(Version::V1, $factory->v1()->getVersion());
+        $this->assertSame(Version::V2, $factory->v2()->getVersion());
+        $this->assertSame(Version::V3, $factory->v3($namespace, 'name')->getVersion());
+        $this->assertSame(Version::V4, $factory->create()->getVersion());
+        $this->assertSame(Version::V5, $factory->v5($namespace, 'name')->getVersion());
+        $this->assertSame(Version::V6, $factory->v6()->getVersion());
+        $this->assertSame(Version::V7, $factory->v7()->getVersion());
+        $this->assertSame(Version::V8, $factory->v8($namespace->toBytes())->getVersion());
+    }
+
+    public function testUsesTheVersionFactoriesItIsGiven(): void
+    {
+        $bytes = "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10";
+        $nic = new StaticNic('0102030405ff');
+        $factory = new UuidFactory(
+            v1Factory: new UuidV1Factory(nic: $nic),
+            v2Factory: new UuidV2Factory(nic: $nic),
+            v4Factory: new UuidV4Factory(new FixedBytesGenerator($bytes)),
+            v6Factory: new UuidV6Factory(nic: $nic),
+            v7Factory: new UuidV7Factory(new FixedBytesGenerator($bytes)),
+        );
+
+        $this->assertSame('01020304-0506-4708-890a-0b0c0d0e0f10', $factory->create()->toString());
+        $this->assertSame('01020304-0506-4708-890a-0b0c0d0e0f10', $factory->v4()->toString());
+        $this->assertSame('01020304-0506-7708-890a-0b0c0d0e0f10', $factory->v7()->toString());
+        $this->assertSame('0102030405ff', $factory->v1()->getNode());
+        $this->assertSame('0102030405ff', $factory->v2()->getNode());
+        $this->assertSame('0102030405ff', $factory->v6()->getNode());
+        $this->assertSame(Version::V3, $factory->v3(NamespaceId::Dns, 'name')->getVersion());
+    }
+
+    #[TestWith(['340282366920938463463374607431768211456'])]
+    #[TestWith(['99999999999999999999999999999999999999999'])]
+    public function testCreateFromIntegerSaysWhyAnIntegerIsTooLarge(string $value): void
+    {
+        try {
+            /** @phpstan-ignore argument.type (the factory must refuse an integer of more than 128 bits) */
+            $this->factory->createFromInteger($value);
+        } catch (InvalidArgument $exception) {
+            $this->assertSame('Invalid UUID: ' . $value, $exception->getMessage());
+            $this->assertInstanceOf(InvalidArgument::class, $exception->getPrevious());
+            $this->assertStringStartsWith(
+                'The integer must not be greater than 340282366920938463463374607431768211455',
+                $exception->getPrevious()->getMessage(),
+            );
+
+            return;
+        }
+
+        $this->fail('Expected the factory to refuse the integer');
     }
 }
