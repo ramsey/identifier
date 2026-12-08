@@ -29,14 +29,14 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\UnixTime;
 use Ramsey\Identifier\TimeBasedUuid;
 use Ramsey\Identifier\Uuid\Version;
 
-use function abs;
 use function intdiv;
 use function pack;
 use function sprintf;
-use function substr;
+use function strlen;
 use function unpack;
 
 /**
@@ -84,10 +84,43 @@ final class Time
     /**
      * Returns a date-time instance created from the timestamp extracted from a
      * time-based UUID
+     *
+     * @throws InvalidArgument when the UUID does not have 16 bytes
+     * @throws BadMethodCall when the version of the UUID has no timestamp
      */
     public static function getDateTimeForUuid(TimeBasedUuid $uuid): DateTimeImmutable
     {
-        return new DateTimeImmutable('@' . self::getTimestamp($uuid));
+        $bytes = Binary::getNetworkBytes($uuid);
+
+        if (strlen($bytes) !== 16) {
+            throw new InvalidArgument('The UUID must have 16 bytes to have a timestamp');
+        }
+
+        // The first eight bytes hold every bit of the timestamp of each
+        // time-based version.
+        /** @var array{1: int} $parts */
+        $parts = unpack('J', $bytes);
+        $field = $parts[1];
+
+        switch ($uuid->getVersion()) {
+            case Version::UnixTime:
+                // The timestamp is the first 48 bits, in milliseconds.
+                $milliseconds = $field >> 16 & 0xffffffffffff;
+
+                return UnixTime::toDateTime(intdiv($milliseconds, 1000), $milliseconds % 1000 * 1000);
+            case Version::GregorianTime:
+                return self::toDateTimeFromGregorian(
+                    ($field & 0x0fff) << 48 | ($field >> 16 & 0xffff) << 32 | $field >> 32 & 0xffffffff,
+                );
+            case Version::DceSecurity:
+                // The local identifier is where the low 32 bits of the
+                // timestamp would be, so those bits are read as zeros.
+                return self::toDateTimeFromGregorian(($field & 0x0fff) << 48 | ($field >> 16 & 0xffff) << 32);
+            case Version::ReorderedGregorianTime:
+                return self::toDateTimeFromGregorian(($field >> 16 & 0xffffffffffff) << 12 | $field & 0x0fff);
+            default:
+                throw new BadMethodCall('method called out of context');
+        }
     }
 
     /**
@@ -160,93 +193,13 @@ final class Time
     }
 
     /**
-     * For time-based UUIDs, returns the Unix timestamp with microsecond
-     * resolution as a string
-     *
-     * @return numeric-string
-     */
-    private static function getTimestamp(TimeBasedUuid $uuid): string
-    {
-        $bytes = Binary::getNetworkBytes($uuid);
-
-        return match ($uuid->getVersion()) {
-            Version::GregorianTime => self::getTimestampGregorian($bytes),
-            Version::DceSecurity => self::getTimestampDceSecurity($bytes),
-            Version::ReorderedGregorianTime => self::getTimestampReorderedGregorian($bytes),
-            Version::UnixTime => self::getTimestampUnix($bytes),
-            default => throw new BadMethodCall('method called out of context'),
-        };
-    }
-
-    /**
-     * @param non-empty-string $bytes
-     *
-     * @return numeric-string
-     */
-    private static function getTimestampGregorian(string $bytes): string
-    {
-        /** @var int[] $parts */
-        $parts = unpack('n4', substr($bytes, 0, 8));
-
-        return self::divideTimestampGregorian(
-            ($parts[4] & 0x0fff) << 48 | $parts[3] << 32 | $parts[1] << 16 | $parts[2],
-        );
-    }
-
-    /**
-     * @param non-empty-string $bytes
-     *
-     * @return numeric-string
-     */
-    private static function getTimestampDceSecurity(string $bytes): string
-    {
-        /** @var int[] $parts */
-        $parts = unpack('n4', substr($bytes, 0, 8));
-
-        return self::divideTimestampGregorian(
-            ($parts[4] & 0x0fff) << 48 | $parts[3] << 32,
-        );
-    }
-
-    /**
-     * @param non-empty-string $bytes
-     *
-     * @return numeric-string
-     */
-    private static function getTimestampReorderedGregorian(string $bytes): string
-    {
-        /** @var int[] $parts */
-        $parts = unpack('n4', substr($bytes, 0, 8));
-
-        return self::divideTimestampGregorian(
-            $parts[1] << 44 | $parts[2] << 28 | $parts[3] << 12 | $parts[4] & 0x0fff,
-        );
-    }
-
-    /**
-     * @param non-empty-string $bytes
-     *
-     * @return numeric-string
-     */
-    private static function getTimestampUnix(string $bytes): string
-    {
-        /** @var int[] $parts */
-        $parts = unpack('J', "\x00\x00" . substr($bytes, 0, 6));
-
-        /** @var numeric-string */
-        return sprintf('%d.%03d', intdiv($parts[1], 1000), abs($parts[1]) % 1000);
-    }
-
-    /**
-     * Converts a count of 100-nanosecond intervals from the Gregorian epoch
-     * to a Unix timestamp in seconds, as a string with six decimal places
+     * Returns the date-time for a count of 100-nanosecond intervals since the
+     * Gregorian epoch
      *
      * The whole seconds are rounded down, and the rest of the time is rounded
      * to the nearest microsecond, with a half rounded up.
-     *
-     * @return numeric-string
      */
-    private static function divideTimestampGregorian(int $timestamp): string
+    private static function toDateTimeFromGregorian(int $timestamp): DateTimeImmutable
     {
         $intervals = $timestamp - self::GREGORIAN_OFFSET;
 
@@ -260,23 +213,17 @@ final class Time
         }
 
         // Round the remainder to the nearest microsecond, with halves rounded
-        // up. A remainder that rounds up to a whole second adds to the seconds
-        // below.
-        $microseconds = $seconds * self::MICROSECONDS + intdiv(
+        // up. A remainder that rounds up to a whole second adds to the seconds.
+        $microseconds = intdiv(
             $remainder + intdiv(self::INTERVALS_PER_MICROSECOND, 2),
             self::INTERVALS_PER_MICROSECOND,
         );
 
-        // The sign is written apart from the digits because a timestamp after
-        // "@" is a sign and a magnitude, so a time less than one second before
-        // the Unix Epoch, which has zero whole seconds, keeps its sign.
+        if ($microseconds === self::MICROSECONDS) {
+            $seconds++;
+            $microseconds = 0;
+        }
 
-        /** @var numeric-string */
-        return sprintf(
-            '%s%d.%06d',
-            $microseconds < 0 ? '-' : '',
-            abs(intdiv($microseconds, self::MICROSECONDS)),
-            abs($microseconds % self::MICROSECONDS),
-        );
+        return UnixTime::toDateTime($seconds, $microseconds);
     }
 }

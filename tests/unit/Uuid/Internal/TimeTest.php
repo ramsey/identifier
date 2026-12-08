@@ -17,8 +17,10 @@ use Ramsey\Identifier\Uuid\Version;
 use Ramsey\Test\Identifier\TestCase;
 
 use function bin2hex;
+use function hex2bin;
 use function sprintf;
 use function str_repeat;
+use function str_replace;
 use function unpack;
 
 class TimeTest extends TestCase
@@ -283,5 +285,48 @@ class TimeTest extends TestCase
         $this->expectExceptionMessage('method called out of context');
 
         Time::getDateTimeForUuid($uuid);
+    }
+
+    #[TestWith([''])]
+    #[TestWith(["\x01\x8b\xcf\xe5\x68\x00\x70\x00"])]
+    #[TestWith(["\x01\x8b\xcf\xe5\x68\x00\x70\x00\x80\x00\x00\x00\x00\x00\x00"])]
+    #[TestWith(["\x01\x8b\xcf\xe5\x68\x00\x70\x00\x80\x00\x00\x00\x00\x00\x00\x00\x00"])]
+    public function testGetDateTimeForUuidThrowsForAUuidThatDoesNotHave16Bytes(string $bytes): void
+    {
+        $uuid = $this->mockery(TimeBasedUuid::class);
+        $uuid->allows('toBytes')->andReturn($bytes);
+        $uuid->allows('getVersion')->andReturn(Version::UnixTime);
+
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('The UUID must have 16 bytes to have a timestamp');
+
+        Time::getDateTimeForUuid($uuid);
+    }
+
+    /**
+     * @param non-empty-string $uuid
+     */
+    #[TestWith(['00000000-0000-7000-8000-000000000000', '1970-01-01 00:00:00.000000'])]
+    #[TestWith(['00000000-0001-7000-8000-000000000000', '1970-01-01 00:00:00.001000'])]
+    #[TestWith(['00000000-03e7-7000-8000-000000000000', '1970-01-01 00:00:00.999000'])]
+    #[TestWith(['00000000-03e8-7000-8000-000000000000', '1970-01-01 00:00:01.000000'])]
+    #[TestWith(['80000000-0000-7000-8000-000000000000', '6429-10-17 02:45:55.328000'])]
+    #[TestWith(['ffffffff-ffff-7000-8000-000000000000', '10889-08-02 05:31:50.655000'])]
+    #[TestWith(['ffffffff-ffff-7fff-bfff-ffffffffffff', '10889-08-02 05:31:50.655000'])]
+    #[TestWith(['00000000-0000-6000-8000-000000000000', '1582-10-15 00:00:00.000000'])]
+    #[TestWith(['ffffffff-ffff-6fff-8000-000000000000', '5236-03-31 21:21:00.684698'])]
+    #[TestWith(['ffffffff-ffff-2fff-8000-000000000000', '5236-03-31 21:13:51.187968'])]
+    #[TestWith(['00000000-ffff-2fff-8000-000000000000', '5236-03-31 21:13:51.187968'])]
+    public function testGetDateTimeForUuidReadsEveryBitOfTheTimestamp(string $uuid, string $expectedTime): void
+    {
+        /** @var non-empty-string $bytes */
+        $bytes = hex2bin(str_replace('-', '', $uuid));
+
+        $string = (new UuidFactory())->createFromString($uuid);
+        $bytes = (new UuidFactory())->createFromBytes($bytes);
+
+        $this->assertSame($expectedTime, Time::getDateTimeForUuid($string)->format('Y-m-d H:i:s.u'));
+        $this->assertSame($expectedTime, Time::getDateTimeForUuid($bytes)->format('Y-m-d H:i:s.u'));
+        $this->assertSame('+00:00', Time::getDateTimeForUuid($bytes)->getTimezone()->getName());
     }
 }
