@@ -89,14 +89,11 @@ trait Validation
 
     /**
      * Returns the value of the version field of a UUID that has a valid format
-     *
-     * @param bool $guid Whether 16 bytes are in the byte order of a Microsoft
-     *     GUID, which has the version in the eighth byte
      */
-    private function getVersionFromUuid(string $uuid, bool $guid = false): int
+    private function getVersionFromUuid(string $uuid): int
     {
         return match (strlen($uuid)) {
-            16 => ord($uuid[$guid ? 7 : 6]) >> 4,
+            16 => ord($uuid[6]) >> 4,
             32 => (int) hexdec($uuid[12]),
             default => (int) hexdec($uuid[14]),
         };

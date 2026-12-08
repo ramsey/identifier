@@ -121,7 +121,7 @@ final class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
 
         if ($this->hasValidFormat($this->uuid)) {
             $variant = $this->getVariantFromUuid($this->uuid);
-            $version = Version::tryFrom($this->getVersionFromUuid($this->uuid, true));
+            $version = Version::tryFrom($this->getVersionFromUuid($this->uuid));
         }
 
         // We'll assume RFC 9562 as valid GUIDs and trust that, if a developer
@@ -340,11 +340,11 @@ final class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
         // kept here: only a call to toHexadecimal() keeps that form.
         switch (strlen($this->uuid)) {
             case 16:
-                $hexadecimal = $this->hexadecimal ?? bin2hex($this->swapBytes($this->uuid));
+                $hexadecimal = bin2hex($this->swapBytes($this->uuid));
 
                 break;
             case 32:
-                $hexadecimal = $this->hexadecimal ?? strtolower($this->uuid);
+                $hexadecimal = strtolower($this->uuid);
 
                 break;
             default:

@@ -131,7 +131,7 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
     public function getVersion(): Version
     {
         if ($this->version === false) {
-            $variant = $this->variant ??= $this->getVariantFromUuid($this->uuid);
+            $variant = $this->variant = $this->getVariantFromUuid($this->uuid);
 
             $this->version = $variant === Variant::Rfc || $variant === Variant::Microsoft
                 ? Version::tryFrom($this->getVersionFromUuid($this->uuid))

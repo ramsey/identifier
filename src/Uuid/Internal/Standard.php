@@ -260,11 +260,11 @@ trait Standard
         // kept here: only a call to toHexadecimal() keeps that form.
         switch (strlen($this->uuid)) {
             case 16:
-                $hexadecimal = $this->hexadecimal ?? bin2hex($this->uuid);
+                $hexadecimal = bin2hex($this->uuid);
 
                 break;
             case 32:
-                $hexadecimal = $this->hexadecimal ?? strtolower($this->uuid);
+                $hexadecimal = strtolower($this->uuid);
 
                 break;
             default:
@@ -324,6 +324,6 @@ trait Standard
         }
 
         /** @var non-empty-string */
-        return (string) hex2bin(str_replace('-', '', $value));
+        return hex2bin(str_replace('-', '', $value));
     }
 }
