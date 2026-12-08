@@ -56,7 +56,7 @@ final readonly class MaxUuid implements Uuid
     {
         $format = Format::tryFrom(strlen($this->uuid));
 
-        if ($format === null || !$this->isValid($this->uuid, $format)) {
+        if ($format === null || !$this->isValid($this->uuid)) {
             throw new InvalidArgument(sprintf('Invalid Max UUID: "%s"', $this->uuid));
         }
 
@@ -86,8 +86,8 @@ final readonly class MaxUuid implements Uuid
         throw new BadMethodCall('Max UUIDs do not have a version field');
     }
 
-    private function isValid(string $uuid, Format $format): bool
+    private function isValid(string $uuid): bool
     {
-        return $this->isMax($uuid, $format);
+        return $this->isMax($uuid);
     }
 }

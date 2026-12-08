@@ -29,11 +29,13 @@ use Brick\Math\BigInteger;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Internal\IntegerString;
 use Ramsey\Identifier\Uuid;
+use Ramsey\Identifier\Uuid\Version;
 use Throwable;
 
 use function is_string;
 use function sprintf;
 use function str_pad;
+use function strlen;
 
 use const STR_PAD_LEFT;
 
@@ -48,6 +50,15 @@ trait StandardFactory
     use Validation;
 
     /**
+     * Returns the Version enum for the UUID type represented by the class using
+     * this trait
+     *
+     * We use this in the message for an integer that is not a UUID of the
+     * version.
+     */
+    abstract private function getVersion(): Version;
+
+    /**
      * Returns the name of the UUID class to use when instantiating UUID
      * instances from this trait
      *
@@ -60,7 +71,7 @@ trait StandardFactory
      */
     private function createFromBytesInternal(string $identifier): Uuid
     {
-        if ($this->hasValidFormat($identifier, Format::Bytes)) {
+        if (strlen($identifier) === 16) {
             /** @var Uuid */
             return new ($this->getUuidClass())($identifier);
         }
@@ -73,7 +84,7 @@ trait StandardFactory
      */
     private function createFromHexadecimalInternal(string $identifier): Uuid
     {
-        if ($this->hasValidFormat($identifier, Format::Hex)) {
+        if (strlen($identifier) === 32 && $this->hasValidFormat($identifier)) {
             /** @var Uuid */
             return new ($this->getUuidClass())($identifier);
         }
@@ -114,7 +125,7 @@ trait StandardFactory
      */
     private function createFromStringInternal(string $identifier): Uuid
     {
-        if ($this->hasValidFormat($identifier, Format::String)) {
+        if (strlen($identifier) === 36 && $this->hasValidFormat($identifier)) {
             /** @var Uuid */
             return new ($this->getUuidClass())($identifier);
         }

@@ -37,6 +37,7 @@ use Ramsey\Identifier\Uuid\Variant;
 use function bin2hex;
 use function hex2bin;
 use function is_string;
+use function ord;
 use function preg_match;
 use function sprintf;
 use function str_replace;
@@ -67,7 +68,7 @@ trait Standard
     {
         $format = Format::tryFrom(strlen($this->uuid));
 
-        if ($format === null || !$this->isValid($this->uuid, $format)) {
+        if ($format === null || !$this->isValid($this->uuid)) {
             throw new InvalidArgument(sprintf(
                 'Invalid version %d UUID: "%s"',
                 $this->getVersion()->value,
@@ -230,12 +231,29 @@ trait Standard
     }
 
     /**
+     * Validates a UUID according to the RFC 9562 layout
+     *
+     * The UUID may be in standard string, hexadecimal, or byte representation.
+     * It is valid when it has the RFC 9562 variant and the version of the
+     * class that uses this trait.
+     */
+    private function isValid(string $uuid): bool
+    {
+        return match (strlen($uuid)) {
+            16 => (ord($uuid[8]) & 0xc0) === 0x80 && ord($uuid[6]) >> 4 === $this->getVersion()->value,
+            32 => preg_match(Pattern::RFC_HEXADECIMAL[$this->getVersion()->value], $uuid) === 1,
+            36 => preg_match(Pattern::RFC_STRING[$this->getVersion()->value], $uuid) === 1,
+            default => false,
+        };
+    }
+
+    /**
      * @return non-empty-string | null
      */
     #[Override]
     private function sortKeyFromString(string $value): ?string
     {
-        if (preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i', $value) !== 1) {
+        if (preg_match(Pattern::STRING, $value) !== 1) {
             return null;
         }
 

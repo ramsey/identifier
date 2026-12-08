@@ -28,7 +28,6 @@ namespace Ramsey\Identifier\Uuid;
 use Brick\Math\BigInteger;
 use DateTimeInterface;
 use Override;
-use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Internal\IntegerString;
 use Ramsey\Identifier\Service\Dce\DceIdentifierNotFound;
@@ -331,14 +330,5 @@ final class UuidFactory implements UuidFactoryInterface
     public function v8(string $bytes): UuidV8
     {
         return $this->v8Factory->create($bytes);
-    }
-
-    /**
-     * @codeCoverageIgnore
-     */
-    #[Override]
-    private function getVersion(): never
-    {
-        throw new BadMethodCall('method called out of context');
     }
 }

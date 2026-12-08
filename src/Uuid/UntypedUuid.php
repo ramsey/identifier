@@ -33,13 +33,10 @@ use Ramsey\Identifier\Exception\NotConvertible;
 use Ramsey\Identifier\NodeBasedUuid;
 use Ramsey\Identifier\TimeBasedUuid;
 use Ramsey\Identifier\Uuid\Internal\Format;
-use Ramsey\Identifier\Uuid\Internal\Mask;
 use Ramsey\Identifier\Uuid\Internal\Standard;
 
-use function preg_match;
 use function sprintf;
 use function strlen;
-use function strspn;
 
 /**
  * An untyped UUID is one in which the version and variant bits have not yet
@@ -61,8 +58,6 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
 {
     use Standard;
 
-    private const string VALID_UUID = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i';
-
     private ?Variant $variant = null;
     private Version | false | null $version = false;
 
@@ -78,7 +73,7 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
     {
         $format = Format::tryFrom(strlen($this->uuid));
 
-        if ($format === null || !$this->isValid($this->uuid, $format)) {
+        if ($format === null || !$this->isValid($this->uuid)) {
             throw new InvalidArgument(sprintf('Invalid UUID: "%s"', $this->uuid));
         }
 
@@ -125,7 +120,7 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
     public function getVariant(): Variant
     {
         if ($this->variant === null) {
-            $this->variant = $this->getVariantFromUuid($this->uuid, $this->format);
+            $this->variant = $this->getVariantFromUuid($this->uuid);
         }
 
         return $this->variant;
@@ -141,7 +136,7 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
             $variant = $this->getVariant();
 
             if ($variant === Variant::Rfc || $variant === Variant::Microsoft) {
-                $this->version = Version::tryFrom($this->getVersionFromUuid($this->uuid, $this->format));
+                $this->version = Version::tryFrom($this->getVersionFromUuid($this->uuid));
             }
 
             if ($this->version === false) {
@@ -198,8 +193,8 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
                 $version !== null && $variant === Variant::Microsoft => new MicrosoftGuid(
                     $this->format === Format::Bytes ? $this->getFormat(Format::Hex) : $this->uuid,
                 ),
-                $this->isMax($this->uuid, $this->format) => new MaxUuid(),
-                $this->isNil($this->uuid, $this->format) => new NilUuid(),
+                $this->isMax($this->uuid) => new MaxUuid(),
+                $this->isNil($this->uuid) => new NilUuid(),
                 default => new NonstandardUuid($this->uuid),
             };
         }
@@ -207,12 +202,8 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
         return $this->typedUuid;
     }
 
-    private function isValid(string $uuid, Format $format): bool
+    private function isValid(string $uuid): bool
     {
-        return match ($format) {
-            Format::Bytes => strlen($uuid) === 16,
-            Format::Hex => strspn($uuid, Mask::HEX) === 32,
-            Format::String => preg_match(self::VALID_UUID, $uuid) === 1,
-        };
+        return $this->hasValidFormat($uuid);
     }
 }

@@ -65,18 +65,13 @@ final readonly class NonstandardUuid implements Uuid
     public function __construct(private string $uuid)
     {
         $format = Format::tryFrom(strlen($this->uuid));
-        $variant = null;
 
-        if ($format !== null && $this->hasValidFormat($this->uuid, $format)) {
-            $variant = $this->getVariantFromUuid($this->uuid, $format);
-        }
-
-        if ($format === null || $variant === null || !$this->isNonstandard($this->uuid, $format, $variant)) {
+        if ($format === null || !$this->isValid($this->uuid)) {
             throw new InvalidArgument(sprintf('Invalid nonstandard UUID: "%s"', $this->uuid));
         }
 
         $this->format = $format;
-        $this->variant = $variant;
+        $this->variant = $this->getVariantFromUuid($this->uuid);
     }
 
     #[Override]
@@ -95,23 +90,25 @@ final readonly class NonstandardUuid implements Uuid
     }
 
     /**
-     * Returns true if a UUID that has a valid format, and the given variant,
-     * is a nonstandard UUID
+     * Returns true if the value is a UUID that does not have the layout of
+     * RFC 9562, and is not the Nil UUID or the Max UUID
      */
-    private function isNonstandard(string $uuid, Format $format, Variant $variant): bool
+    private function isValid(string $uuid): bool
     {
-        if ($this->isMax($uuid, $format) || $this->isNil($uuid, $format)) {
+        if (!$this->hasValidFormat($uuid) || $this->isMax($uuid) || $this->isNil($uuid)) {
             return false;
         }
+
+        $variant = $this->getVariantFromUuid($uuid);
 
         if ($variant !== Variant::Rfc && $variant !== Variant::Microsoft) {
             return true;
         }
 
-        $version = $this->getVersionFromUuid($uuid, $format);
+        $version = $this->getVersionFromUuid($uuid);
 
         // Version 2 UUIDs that do not have a proper domain are nonstandard.
-        if ($version === 2 && $this->getLocalDomainFromUuid($uuid, $format) === null) {
+        if ($version === 2 && $this->getLocalDomainFromUuid($uuid) === null) {
             return true;
         }
 

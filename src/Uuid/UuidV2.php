@@ -79,7 +79,7 @@ final readonly class UuidV2 implements NodeBasedUuid, TimeBasedUuid
     public function getLocalDomain(): DceDomain
     {
         /** @var DceDomain */
-        return $this->getLocalDomainFromUuid($this->uuid, $this->format);
+        return $this->getLocalDomainFromUuid($this->uuid);
     }
 
     /**
@@ -105,9 +105,9 @@ final readonly class UuidV2 implements NodeBasedUuid, TimeBasedUuid
         return Version::DceSecurity;
     }
 
-    private function isValid(string $uuid, Format $format): bool
+    private function isValid(string $uuid): bool
     {
-        return $this->baseIsValid($uuid, $format)
-            && $this->getLocalDomainFromUuid($uuid, $format) !== null;
+        return $this->baseIsValid($uuid)
+            && $this->getLocalDomainFromUuid($uuid) !== null;
     }
 }

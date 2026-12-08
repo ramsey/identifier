@@ -56,7 +56,7 @@ final readonly class NilUuid implements Uuid
     {
         $format = Format::tryFrom(strlen($this->uuid));
 
-        if ($format === null || !$this->isValid($this->uuid, $format)) {
+        if ($format === null || !$this->isValid($this->uuid)) {
             throw new InvalidArgument(sprintf('Invalid Nil UUID: "%s"', $this->uuid));
         }
 
@@ -86,8 +86,8 @@ final readonly class NilUuid implements Uuid
         throw new BadMethodCall('Nil UUIDs do not have a version field');
     }
 
-    private function isValid(string $uuid, Format $format): bool
+    private function isValid(string $uuid): bool
     {
-        return $this->isNil($uuid, $format);
+        return $this->isNil($uuid);
     }
 }

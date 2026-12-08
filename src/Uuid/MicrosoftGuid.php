@@ -102,9 +102,9 @@ final readonly class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
         $variant = null;
         $version = null;
 
-        if ($format !== null && $this->hasValidFormat($this->uuid, $format)) {
-            $variant = $this->getVariantFromUuid($this->uuid, $format);
-            $version = Version::tryFrom($this->getVersionFromUuid($this->uuid, $format, true));
+        if ($format !== null && $this->hasValidFormat($this->uuid)) {
+            $variant = $this->getVariantFromUuid($this->uuid);
+            $version = Version::tryFrom($this->getVersionFromUuid($this->uuid, true));
         }
 
         // We'll assume RFC 9562 as valid GUIDs and trust that, if a developer
@@ -175,7 +175,7 @@ final readonly class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
     {
         /** @var DceDomain */
         return match ($this->getVersion()) {
-            Version::DceSecurity => $this->getLocalDomainFromUuid($this->uuid, $this->format),
+            Version::DceSecurity => $this->getLocalDomainFromUuid($this->uuid),
             default => throw new BadMethodCall(sprintf(
                 'Version %d GUIDs do not contain local domain values',
                 $this->getVersion()->value,
