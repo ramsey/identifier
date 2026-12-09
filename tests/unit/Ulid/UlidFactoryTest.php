@@ -6,13 +6,10 @@ namespace Ramsey\Test\Identifier\Ulid;
 
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\PreserveGlobalState;
-use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Service\BytesGenerator\FixedBytesGenerator;
-use Ramsey\Identifier\Service\BytesGenerator\MonotonicBytesGenerator;
-use Ramsey\Identifier\Service\Clock\FrozenClock;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Ulid\MaxUlid;
 use Ramsey\Identifier\Ulid\NilUlid;
 use Ramsey\Identifier\Ulid\Ulid;
@@ -20,7 +17,9 @@ use Ramsey\Identifier\Ulid\UlidFactory;
 use Ramsey\Identifier\Uuid\MicrosoftGuid;
 use Ramsey\Identifier\Uuid\UuidFactory;
 use Ramsey\Identifier\Uuid\UuidV7Factory;
+use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
+use Random\RandomException;
 
 use function gmdate;
 use function sprintf;
@@ -38,20 +37,50 @@ class UlidFactoryTest extends TestCase
         $this->factory = new UlidFactory();
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testCreateWithFactoryDeterministicValues(): void
+    public function testCreateReturnsTheTimeAndCounterAsTheyAre(): void
     {
-        $factory = new UlidFactory(
-            new MonotonicBytesGenerator(
-                new FixedBytesGenerator("\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"),
-                new FrozenClock(new DateTimeImmutable('1970-01-01 00:00:00')),
-            ),
+        ReplacedFunctions::returns('microtime', 1700000000.123456);
+        ReplacedFunctions::returns('random_bytes', "\xff\xff\xff\xff\xff\xff\xff\xff");
+
+        $ulid = $this->factory->create();
+
+        $this->assertSame('018bcfe5687b074b3fffffffffffffff', $ulid->toHexadecimal());
+        $this->assertSame('2023-11-14 22:13:20.123', $ulid->getDateTime()->format('Y-m-d H:i:s.v'));
+    }
+
+    public function testCreateFromDateTimeReturnsTheTimeAndCounterAsTheyAre(): void
+    {
+        ReplacedFunctions::returns('random_bytes', "\xff\xff\xff\xff\xff\xff\xff\xff");
+
+        $ulid = $this->factory->createFromDateTime(new DateTimeImmutable('@1700000000.123456'));
+
+        $this->assertSame('018bcfe5687b074b3fffffffffffffff', $ulid->toHexadecimal());
+    }
+
+    public function testCreateThrowsWhenTheRandomSourceFails(): void
+    {
+        $failure = new RandomException('No random bytes');
+        ReplacedFunctions::throws('random_bytes', $failure);
+
+        try {
+            $this->factory->create();
+            $this->fail('The factory created a ULID without random bytes');
+        } catch (RandomSourceFailure $exception) {
+            $this->assertSame('Unable to get random bytes from the system', $exception->getMessage());
+            $this->assertSame($failure, $exception->getPrevious());
+        }
+    }
+
+    public function testCreateThrowsWhenTheSystemTimeIsAfterTheLastMillisecond(): void
+    {
+        ReplacedFunctions::returns('microtime', 281474976711.0);
+
+        $this->expectException(TimeSourceFailure::class);
+        $this->expectExceptionMessage(
+            'The current time is after 10889-08-02 05:31:50.655 UTC, the last time the factory can use',
         );
 
-        $ulid = $factory->create();
-
-        $this->assertSame('00000000000000000000000000', $ulid->toString());
+        $this->factory->create();
     }
 
     public function testCreateWithDateTime(): void

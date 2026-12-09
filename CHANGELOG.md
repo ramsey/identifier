@@ -16,13 +16,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - **Breaking:** The value of each `Ramsey\Identifier\Uuid\NamespaceId` case is the namespace's 16 bytes, so `NamespaceId::Dns->value` is a string of bytes and `NamespaceId::tryFrom()` takes bytes, not a UUID string.
 - **Breaking:** `TimeSourceFailure`, `RandomSourceFailure`, and `MissingFunction` are in `Ramsey\Identifier\Exception`. The first two were in `Ramsey\Identifier\Service\BytesGenerator`, and the third was in `Ramsey\Identifier\Service\Os`.
 - **Breaking:** The constructors of `Ramsey\Identifier\Uuid\UuidV4Factory` and `Ramsey\Identifier\Uuid\MicrosoftGuidFactory` take no parameter. Each factory calls `random_bytes()` itself.
+- **Breaking:** The constructors of `Ramsey\Identifier\Uuid\UuidV7Factory` and `Ramsey\Identifier\Ulid\UlidFactory` take no parameter. Each factory reads the system's time and the identifier of the process, and calls `random_bytes()`, itself. To create an identifier for another time, pass a date-time to `UuidV7Factory::create()` or to `createFromDateTime()`.
+- **Breaking:** Every `UuidV7Factory` and `UlidFactory` object of a process shares one timestamp and one counter, so the identifiers that all of them create for the system's time increase together, and so do the identifiers that all of them create for the same date-time in one call after another.
+- **Breaking:** `UuidV7Factory` and `UlidFactory` read the identifier of the process when the system's time has moved more than 10 microseconds since they last read the time. A process created by a fork starts its own counter from then on, and a fork that completes within 10 microseconds of the last identifier is not noticed.
 - `Ramsey\Identifier\Snowflake\Epoch::toIso8601()` writes a UTC offset as `+00:00`, as in `1970-01-01T00:00:00.000+00:00`.
 - `Ramsey\Identifier\Uuid\UntypedUuid::getVariant()` returns `Variant::Ncs` for the nil UUID and `Variant::Future` for the max UUID, which is what their bits say under RFC 9562 section 4.1 and what `NilUuid` and `MaxUuid` return.
 - `compareTo()` on every identifier returns `-1`, `0`, or `1`.
-- `Ramsey\Identifier\Service\Nic\RandomNic::address()` and `create()` on `Ramsey\Identifier\Uuid\UuidV4Factory` and `MicrosoftGuidFactory` throw `Ramsey\Identifier\Exception\RandomSourceFailure` when PHP cannot get random bytes or a random number from the system, with PHP's exception as the previous one.
+- `Ramsey\Identifier\Service\Nic\RandomNic::address()` and `create()` on `Ramsey\Identifier\Uuid\UuidV4Factory`, `UuidV7Factory`, `MicrosoftGuidFactory`, and `Ramsey\Identifier\Ulid\UlidFactory` throw `Ramsey\Identifier\Exception\RandomSourceFailure` when PHP cannot get random bytes or a random number from the system, with PHP's exception as the previous one.
+- `create()` on `Ramsey\Identifier\Uuid\UuidV7Factory` and `Ramsey\Identifier\Ulid\UlidFactory` throws `Ramsey\Identifier\Exception\TimeSourceFailure` when the system's time is after 10889-08-02 05:31:50.655 UTC, when it is before 1970-01-01 00:00:00.000 UTC and no earlier identifier set a time to continue from, when it is not a time at all, and when the timestamp would have to move past the last millisecond.
 
 ### Removed
 
+- **Breaking:** Remove `Ramsey\Identifier\Service\BytesGenerator\MonotonicBytesGenerator`. `UuidV7Factory` and `UlidFactory` generate their bytes themselves.
 - **Breaking:** Remove the constant `Ramsey\Identifier\Snowflake\Epoch::ISO_EXTENDED_FORMAT`. Use `DateTimeInterface::RFC3339_EXTENDED`.
 
 ### Fixed

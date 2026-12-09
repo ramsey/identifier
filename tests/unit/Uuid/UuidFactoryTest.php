@@ -8,7 +8,6 @@ use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Service\BytesGenerator\FixedBytesGenerator;
 use Ramsey\Identifier\Service\Nic\StaticNic;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\DceDomain;
@@ -717,14 +716,14 @@ class UuidFactoryTest extends TestCase
             v2Factory: new UuidV2Factory(nic: $nic),
             v4Factory: new UuidV4Factory(),
             v6Factory: new UuidV6Factory(nic: $nic),
-            v7Factory: new UuidV7Factory(new FixedBytesGenerator($bytes)),
+            v7Factory: new UuidV7Factory(),
         );
 
         ReplacedFunctions::returns('random_bytes', $bytes);
 
         $this->assertSame('01020304-0506-4708-890a-0b0c0d0e0f10', $factory->create()->toString());
         $this->assertSame('01020304-0506-4708-890a-0b0c0d0e0f10', $factory->v4()->toString());
-        $this->assertSame('01020304-0506-7708-890a-0b0c0d0e0f10', $factory->v7()->toString());
+        $this->assertSame(Version::V7, $factory->v7()->getVersion());
         $this->assertSame('0102030405ff', $factory->v1()->getNode());
         $this->assertSame('0102030405ff', $factory->v2()->getNode());
         $this->assertSame('0102030405ff', $factory->v6()->getNode());

@@ -6,16 +6,14 @@ namespace Ramsey\Test\Identifier\Uuid;
 
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\PreserveGlobalState;
-use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Service\BytesGenerator\BytesGenerator;
-use Ramsey\Identifier\Service\BytesGenerator\FixedBytesGenerator;
-use Ramsey\Identifier\Service\BytesGenerator\MonotonicBytesGenerator;
-use Ramsey\Identifier\Service\Clock\FrozenClock;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Ulid\UlidFactory;
 use Ramsey\Identifier\Uuid\UuidV7Factory;
+use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
+use Random\RandomException;
 
 use function gmdate;
 use function substr;
@@ -37,27 +35,50 @@ class UuidV7FactoryTest extends TestCase
         $this->factory->create(new DateTimeImmutable('1969-12-31 23:59:59.999999'));
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testCreateWithFactoryInitializedValues(): void
+    public function testCreateSetsTheVersionAndVariantOnTheTimeAndCounter(): void
     {
-        $factory = new UuidV7Factory(
-            new MonotonicBytesGenerator(
-                new FixedBytesGenerator("\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"),
-                new FrozenClock(new DateTimeImmutable('1970-01-01 00:00:00.000000')),
-            ),
+        ReplacedFunctions::returns('microtime', 1700000000.123456);
+        ReplacedFunctions::returns('random_bytes', "\xff\xff\xff\xff\xff\xff\xff\xff");
+
+        $uuid = $this->factory->create();
+
+        $this->assertSame('018bcfe5-687b-774b-bfff-ffffffffffff', $uuid->toString());
+        $this->assertSame('2023-11-14 22:13:20.123', $uuid->getDateTime()->format('Y-m-d H:i:s.v'));
+    }
+
+    public function testCreateWithADateTimeSetsTheVersionAndVariantOnTheTimeAndCounter(): void
+    {
+        ReplacedFunctions::returns('random_bytes', "\xff\xff\xff\xff\xff\xff\xff\xff");
+
+        $uuid = $this->factory->create(new DateTimeImmutable('@1700000000.123456'));
+
+        $this->assertSame('018bcfe5-687b-774b-bfff-ffffffffffff', $uuid->toString());
+    }
+
+    public function testCreateThrowsWhenTheRandomSourceFails(): void
+    {
+        $failure = new RandomException('No random bytes');
+        ReplacedFunctions::throws('random_bytes', $failure);
+
+        try {
+            $this->factory->create();
+            $this->fail('The factory created a UUID without random bytes');
+        } catch (RandomSourceFailure $exception) {
+            $this->assertSame('Unable to get random bytes from the system', $exception->getMessage());
+            $this->assertSame($failure, $exception->getPrevious());
+        }
+    }
+
+    public function testCreateThrowsWhenTheSystemTimeIsBeforeTheUnixEpoch(): void
+    {
+        ReplacedFunctions::returns('microtime', -1.0);
+
+        $this->expectException(TimeSourceFailure::class);
+        $this->expectExceptionMessage(
+            'The current time is before 1970-01-01 00:00:00.000 UTC, the first time the factory can use',
         );
 
-        $uuid = $factory->create();
-
-        $this->assertSame('00000000-0000-7000-8000-000000000000', $uuid->toString());
-
-        // Another v7 UUID generated will not be identical because of the
-        // non-deterministic randomizing we perform inside the class.
-        $uuidNext = $factory->create();
-
-        $this->assertNotTrue($uuid->equals($uuidNext));
-        $this->assertLessThan(0, $uuid->compareTo($uuidNext));
+        $this->factory->create();
     }
 
     public function testCreateWithDateTime(): void
@@ -277,20 +298,5 @@ class UuidV7FactoryTest extends TestCase
             'too long' => ['hexadecimal' => '017f22e279b07cc398c4dc0c0c07398fa'],
             'not hexadecimal' => ['hexadecimal' => '017f22e279b07cc398c4dc0c0c07398g'],
         ];
-    }
-
-    public function testCreateThrowsExceptionWhenTheBytesGeneratorDoesNotReturn16Bytes(): void
-    {
-        $bytesGenerator = $this->mockery(BytesGenerator::class);
-        $bytesGenerator->expects('bytes')->andReturn("\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00");
-
-        $factory = new UuidV7Factory($bytesGenerator);
-
-        $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(
-            'When applying the version and variant bits, the bytes must be a 16-byte octet string',
-        );
-
-        $factory->create();
     }
 }

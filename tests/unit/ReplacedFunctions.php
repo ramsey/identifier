@@ -30,6 +30,8 @@ final class ReplacedFunctions
      */
     public const array NAMES = [
         'function_exists',
+        'getmypid',
+        'microtime',
         'random_bytes',
         'random_int',
     ];

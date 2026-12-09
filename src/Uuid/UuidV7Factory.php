@@ -30,28 +30,29 @@ use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
-use Ramsey\Identifier\Service\BytesGenerator\BytesGenerator;
-use Ramsey\Identifier\Service\BytesGenerator\MonotonicBytesGenerator;
+use Ramsey\Identifier\Internal\GeneratesMonotonicBytes;
 use Ramsey\Identifier\TimeBasedUuidFactory;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 
-use function sprintf;
 use function strlen;
 
 /**
  * A factory for creating version 7, Unix Epoch time UUIDs
+ *
+ * A UUID that create() makes from the system's current time is always
+ * greater than the one made before it, even when the system's clock stands
+ * still or moves backward. This holds across every UuidV7Factory object in a
+ * process, since they all share one timestamp and one counter.
+ *
+ * UUIDs that create() and createFromDateTime() make for the same date-time,
+ * in consecutive calls, also increase.
+ *
+ * A process created by a fork starts its own counter.
  */
 final class UuidV7Factory implements TimeBasedUuidFactory
 {
+    use GeneratesMonotonicBytes;
     use StandardFactory;
-
-    /**
-     * @param BytesGenerator $bytesGenerator A generator used to generate bytes
-     *     for a version 7 UUID; defaults to {@see MonotonicBytesGenerator}
-     */
-    public function __construct(private readonly BytesGenerator $bytesGenerator = new MonotonicBytesGenerator())
-    {
-    }
 
     /**
      * @param DateTimeInterface | null $dateTime A date-time to use when
@@ -64,16 +65,11 @@ final class UuidV7Factory implements TimeBasedUuidFactory
     #[Override]
     public function create(?DateTimeInterface $dateTime = null): UuidV7
     {
-        if ($dateTime !== null && $dateTime->getTimestamp() < 0) {
-            throw new InvalidArgument('Timestamp may not be earlier than the Unix Epoch');
-        } elseif ($dateTime !== null && (int) $dateTime->format('Uv') > 0x000ffffffffffff) {
-            throw new InvalidArgument(sprintf(
-                'The date exceeds the maximum value allowed for Unix Epoch time UUIDs: %s',
-                $dateTime->format('Y-m-d H:i:s.u P'),
-            ));
+        if ($dateTime === null) {
+            return UuidV7::fromRawBytes($this->monotonicBytes());
         }
 
-        return UuidV7::fromRawBytes($this->bytesGenerator->bytes(dateTime: $dateTime));
+        return UuidV7::fromRawBytes($this->monotonicBytesForDateTime($dateTime, 'Unix Epoch time UUIDs'));
     }
 
     /**

@@ -23,16 +23,22 @@
 
 declare(strict_types=1);
 
-namespace Ramsey\Identifier\Service\BytesGenerator;
+namespace Ramsey\Identifier\Internal;
 
 /**
- * Everything MonotonicBytesGenerator remembers from one call to the next
+ * Everything the version 7 UUID and ULID factories remember from one
+ * identifier to the next
+ *
+ * Every such factory of a process uses the one object that shared() returns,
+ * so the identifiers of all of them increase together.
  *
  * @internal Not intended for use outside ramsey/identifier; may change without
  *     notice.
  */
 final class MonotonicState
 {
+    private static ?self $shared = null;
+
     /**
      * The sequence for calls without a date-time; null until the first one
      */
@@ -60,4 +66,24 @@ final class MonotonicState
      * @var int[]
      */
     public array $increments = [];
+
+    /**
+     * The system time last read, in microseconds since the Unix Epoch; null
+     * until the first reading
+     */
+    public ?int $lastMicroseconds = null;
+
+    /**
+     * The identifier of the current process as it was last read; false if it
+     * cannot be read, and null until the first reading
+     */
+    public int | false | null $processId = null;
+
+    /**
+     * Returns the state that every factory of the process uses
+     */
+    public static function shared(): self
+    {
+        return self::$shared ??= new self();
+    }
 }

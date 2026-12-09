@@ -28,7 +28,7 @@ namespace Ramsey\Identifier\Exception;
 use RuntimeException;
 
 /**
- * Thrown when the time a generator reads, or the time it must move to, is not
+ * Thrown when the time a factory reads, or the time it must move to, is not
  * one an identifier can have
  */
 class TimeSourceFailure extends RuntimeException implements IdentifierException

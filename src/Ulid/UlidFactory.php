@@ -30,10 +30,9 @@ use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
+use Ramsey\Identifier\Internal\GeneratesMonotonicBytes;
 use Ramsey\Identifier\Internal\Integer128;
 use Ramsey\Identifier\Internal\IntegerString;
-use Ramsey\Identifier\Service\BytesGenerator\BytesGenerator;
-use Ramsey\Identifier\Service\BytesGenerator\MonotonicBytesGenerator;
 use Ramsey\Identifier\UlidFactory as UlidFactoryInterface;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\Internal\Binary;
@@ -49,11 +48,23 @@ use function strtr;
 /**
  * A factory that generates ULIDs
  *
+ * A ULID that create() makes from the system's current time is always
+ * greater than the one made before it, even when the system's clock stands
+ * still or moves backward. This holds across every UlidFactory object in a
+ * process, since they all share one timestamp and one counter.
+ *
+ * ULIDs that createFromDateTime() makes for the same date-time, in
+ * consecutive calls, also increase.
+ *
+ * A process created by a fork starts its own counter.
+ *
  * @link https://github.com/ulid/spec ULID specification
  * @see Ulid
  */
 final class UlidFactory implements UlidFactoryInterface
 {
+    use GeneratesMonotonicBytes;
+
     private const string MAX_BYTES = "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff";
     private const string MAX_HEXADECIMAL = 'ffffffffffffffffffffffffffffffff';
     private const string MAX_STRING = '7ZZZZZZZZZZZZZZZZZZZZZZZZZ';
@@ -62,29 +73,13 @@ final class UlidFactory implements UlidFactoryInterface
     private const string NIL_STRING = '00000000000000000000000000';
 
     /**
-     * The last whole second that a ULID's timestamp can hold, and the last
-     * millisecond of that second
-     */
-    private const int MAX_SECONDS = 281474976710;
-    private const int MAX_MILLISECONDS_OF_MAX_SECONDS = 655;
-
-    /**
-     * @param BytesGenerator $bytesGenerator A generator used to generate bytes;
-     *     defaults to {@see MonotonicBytesGenerator}
-     */
-    public function __construct(private readonly BytesGenerator $bytesGenerator = new MonotonicBytesGenerator())
-    {
-    }
-
-    /**
-     * @throws InvalidArgument
      * @throws RandomSourceFailure
      * @throws TimeSourceFailure
      */
     #[Override]
     public function create(): Ulid
     {
-        return new Ulid($this->bytesGenerator->bytes());
+        return new Ulid($this->monotonicBytes());
     }
 
     /**
@@ -116,26 +111,7 @@ final class UlidFactory implements UlidFactoryInterface
     #[Override]
     public function createFromDateTime(DateTimeInterface $dateTime): Ulid
     {
-        $seconds = $dateTime->getTimestamp();
-
-        if ($seconds < 0) {
-            throw new InvalidArgument('Timestamp may not be earlier than the Unix Epoch');
-        }
-
-        if (
-            $seconds > self::MAX_SECONDS
-            || (
-                $seconds === self::MAX_SECONDS
-                && (int) $dateTime->format('v') > self::MAX_MILLISECONDS_OF_MAX_SECONDS
-            )
-        ) {
-            throw new InvalidArgument(sprintf(
-                'The date exceeds the maximum value allowed for ULIDs: %s',
-                $dateTime->format('Y-m-d H:i:s.u P'),
-            ));
-        }
-
-        return new Ulid($this->bytesGenerator->bytes(dateTime: $dateTime));
+        return new Ulid($this->monotonicBytesForDateTime($dateTime, 'ULIDs'));
     }
 
     /**

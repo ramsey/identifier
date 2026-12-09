@@ -23,11 +23,11 @@
 
 declare(strict_types=1);
 
-namespace Ramsey\Identifier\Service\BytesGenerator;
+namespace Ramsey\Identifier\Internal;
 
 /**
- * The timestamp and counter that MonotonicBytesGenerator last returned for one
- * kind of call, kept so the next ones can be greater
+ * The timestamp and counter last used for one kind of call, kept so the next
+ * ones can be greater
  *
  * @internal Not intended for use outside ramsey/identifier; may change without
  *     notice.
@@ -39,7 +39,7 @@ final class MonotonicSequence
      * @param int $fraction The fraction of the millisecond, from 0 through 4095
      * @param int $counter The 62-bit counter
      * @param int | false $processId The identifier of the process that last
-     *     started or stepped the sequence; false if it cannot be read
+     *     started the counter; false if it cannot be read
      * @param int | null $givenMillisecond For a date-time passed by a caller,
      *     its count of milliseconds
      * @param int | null $givenFraction For a date-time passed by a caller, its

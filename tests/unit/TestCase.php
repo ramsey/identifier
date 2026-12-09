@@ -11,6 +11,8 @@ use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\TestCase as PHPUnitTestCase;
+use Ramsey\Identifier\Internal\MonotonicState;
+use ReflectionClass;
 
 use function restore_error_handler;
 use function set_error_handler;
@@ -29,6 +31,15 @@ abstract class TestCase extends PHPUnitTestCase
     protected function resetReplacedFunctions(): void
     {
         ReplacedFunctions::reset();
+    }
+
+    /**
+     * Removes the state that the factories of a process share
+     */
+    #[After]
+    protected function resetSharedState(): void
+    {
+        (new ReflectionClass(MonotonicState::class))->setStaticPropertyValue('shared', null);
     }
 
     /**
