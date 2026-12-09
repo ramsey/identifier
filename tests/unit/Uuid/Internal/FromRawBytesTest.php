@@ -6,6 +6,7 @@ namespace Ramsey\Test\Identifier\Uuid\Internal;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\NodeBasedUuid;
 use Ramsey\Identifier\Uuid\UuidV1;
 use Ramsey\Identifier\Uuid\UuidV3;
 use Ramsey\Identifier\Uuid\UuidV4;
@@ -180,5 +181,53 @@ class FromRawBytesTest extends TestCase
         $this->assertSame('27433d43011d7a6a91611550863792c9', $second->toHexadecimal());
         $this->assertSame(Version::Random, $third->getVersion());
         $this->assertSame('27433d43011d4a6a91611550863792c9', $third->toHexadecimal());
+    }
+
+    /**
+     * @param class-string<UuidV1 | UuidV3 | UuidV4 | UuidV5 | UuidV6 | UuidV7 | UuidV8> $class
+     */
+    #[DataProvider('classProvider')]
+    public function testAUuidFromRawBytesKeepsNoFormOfAnEarlierUuid(string $class, Version $version): void
+    {
+        $first = $class::fromRawBytes(self::ZEROS);
+
+        // Convert the first UUID to each form, so that it keeps them.
+        $firstString = $first->toString();
+        $firstHexadecimal = $first->toHexadecimal();
+        $firstBytes = $first->toBytes();
+
+        if ($first instanceof NodeBasedUuid) {
+            $this->assertSame('000000000000', $first->getNode());
+        }
+
+        $second = $class::fromRawBytes(self::ONES);
+
+        $this->assertNotSame($first, $second);
+        $this->assertSame(sprintf('ffffffff-ffff-%xfff-bfff-ffffffffffff', $version->value), $second->toString());
+        $this->assertSame(sprintf('ffffffffffff%xfffbfffffffffffffff', $version->value), $second->toHexadecimal());
+        $this->assertSame(hex2bin(sprintf('ffffffffffff%xfffbfffffffffffffff', $version->value)), $second->toBytes());
+
+        if ($second instanceof NodeBasedUuid) {
+            $this->assertSame('ffffffffffff', $second->getNode());
+        }
+
+        $this->assertSame($firstString, $first->toString());
+        $this->assertSame($firstHexadecimal, $first->toHexadecimal());
+        $this->assertSame($firstBytes, $first->toBytes());
+        $this->assertSame(sprintf('00000000-0000-%x000-8000-000000000000', $version->value), $firstString);
+    }
+
+    /**
+     * @return array<string, array{class: class-string, version: Version}>
+     */
+    public static function classProvider(): array
+    {
+        $cases = [];
+
+        foreach (self::CLASSES as $class => $version) {
+            $cases[sprintf('version %d', $version->value)] = ['class' => $class, 'version' => $version];
+        }
+
+        return $cases;
     }
 }

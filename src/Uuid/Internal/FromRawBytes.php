@@ -29,7 +29,6 @@ use Ramsey\Identifier\Exception\InvalidArgument;
 use ReflectionClass;
 
 use function chr;
-use function ord;
 use function strlen;
 
 /**
@@ -56,15 +55,24 @@ trait FromRawBytes
             );
         }
 
-        /** @var ReflectionClass<static> | null $reflection */
-        static $reflection = null;
-        $reflection ??= new ReflectionClass(static::class);
+        // The class is built once without its constructor, and each UUID is a
+        // copy of that object with its bytes set.
+        /** @var static | null $prototype */
+        static $prototype = null;
 
-        $uuid = $reflection->newInstanceWithoutConstructor();
+        // One byte with the version in its high four bits.
+        /** @var string $version */
+        static $version = '';
 
-        $bytes[6] = chr(ord($bytes[6]) & 0x0f | $uuid->getVersion()->value << 4);
-        $bytes[8] = chr(ord($bytes[8]) & 0x3f | 0x80);
+        if ($prototype === null) {
+            $prototype = (new ReflectionClass(static::class))->newInstanceWithoutConstructor();
+            $version = chr($prototype->getVersion()->value << 4);
+        }
 
+        $bytes[6] = $bytes[6] & "\x0f" | $version;
+        $bytes[8] = $bytes[8] & "\x3f" | "\x80";
+
+        $uuid = clone $prototype;
         $uuid->uuid = $bytes; // @phpstan-ignore property.readOnlyAssignNotInConstructor
 
         return $uuid;
