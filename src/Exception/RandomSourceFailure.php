@@ -28,8 +28,7 @@ namespace Ramsey\Identifier\Exception;
 use RuntimeException;
 
 /**
- * Thrown when a source of random bytes returns a different number of bytes
- * than it was asked for
+ * Thrown when PHP cannot get random bytes or a random number from the system
  */
 class RandomSourceFailure extends RuntimeException implements IdentifierException
 {

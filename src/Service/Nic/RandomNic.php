@@ -28,8 +28,9 @@ namespace Ramsey\Identifier\Service\Nic;
 use Override;
 use Psr\SimpleCache\CacheException;
 use Psr\SimpleCache\CacheInterface;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Random\RandomException;
 
-use function random_int;
 use function sprintf;
 
 /**
@@ -73,6 +74,11 @@ final class RandomNic implements Nic
     {
     }
 
+    /**
+     * @throws MacAddressNotFound if the cache fails
+     * @throws RandomSourceFailure if PHP cannot get a random number from the
+     *     system
+     */
     #[Override]
     public function address(): string
     {
@@ -94,6 +100,7 @@ final class RandomNic implements Nic
      * @return non-empty-string
      *
      * @throws CacheException
+     * @throws RandomSourceFailure
      */
     private function getAddressFromCache(): string
     {
@@ -110,10 +117,18 @@ final class RandomNic implements Nic
 
     /**
      * @return non-empty-string
+     *
+     * @throws RandomSourceFailure
      */
     private function generateAddress(): string
     {
+        try {
+            $address = random_int(0, 0xffffffffffff);
+        } catch (RandomException $exception) {
+            throw new RandomSourceFailure('Unable to get a random number from the system', previous: $exception);
+        }
+
         /** @var non-empty-string */
-        return sprintf('%012x', random_int(0, 0xffffffffffff) | 0x010000000000);
+        return sprintf('%012x', $address | 0x010000000000);
     }
 }

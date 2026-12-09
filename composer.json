@@ -30,6 +30,7 @@
         "hamcrest/hamcrest-php": "^3.0",
         "infection/infection": "^0.35.9",
         "mockery/mockery": "^1.6.15",
+        "nikic/php-parser": "^5.9",
         "phpbench/phpbench": "^1.7",
         "phpstan/extension-installer": "^1.4.3",
         "phpstan/phpstan": "^2.3.6",

@@ -8,11 +8,15 @@ use Exception;
 use Mockery;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use PHPUnit\Framework\Attributes\TestWith;
 use Psr\SimpleCache\CacheException;
 use Psr\SimpleCache\CacheInterface;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Service\Nic\MacAddressNotFound;
 use Ramsey\Identifier\Service\Nic\RandomNic;
+use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
+use Random\RandomException;
 use ReflectionMethod;
 
 use function hexdec;
@@ -133,5 +137,40 @@ class RandomNicTest extends TestCase
         }
 
         $this->assertCount(2, $lowestBits);
+    }
+
+    #[TestWith([0, '010000000000'])]
+    #[TestWith([0x00ffffffffff, '01ffffffffff'])]
+    #[TestWith([0xfeffffffffff, 'ffffffffffff'])]
+    #[TestWith([0xffffffffffff, 'ffffffffffff'])]
+    public function testGeneratedAddressIsARandom48BitNumberWithTheMulticastBitSet(int $number, string $expected): void
+    {
+        $arguments = [];
+        ReplacedFunctions::replace('random_int', static function (int $min, int $max) use (&$arguments, $number): int {
+            $arguments[] = [$min, $max];
+
+            return $number;
+        });
+
+        $method = new ReflectionMethod(RandomNic::class, 'generateAddress');
+
+        $this->assertSame($expected, $method->invoke(new RandomNic()));
+        $this->assertSame([[0, 0xffffffffffff]], $arguments);
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testAddressThrowsWhenTheRandomSourceFails(): void
+    {
+        $failure = new RandomException('no random source');
+        ReplacedFunctions::throws('random_int', $failure);
+
+        try {
+            (new RandomNic())->address();
+            $this->fail('The address was generated without a random source');
+        } catch (RandomSourceFailure $exception) {
+            $this->assertSame('Unable to get a random number from the system', $exception->getMessage());
+            $this->assertSame($failure, $exception->getPrevious());
+        }
     }
 }

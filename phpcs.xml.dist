@@ -17,4 +17,17 @@
         </properties>
     </rule>
 
+    <!-- A function that stands in for one of PHP's functions has to be
+         declared outside a class -->
+    <rule ref="Squiz.Functions.GlobalFunction.Found">
+        <exclude-pattern>tests/functions/*</exclude-pattern>
+    </rule>
+
+    <!-- These files call PHP functions that the tests replace, and such a call
+         has no "use function" line. ReplacedFunctionsTest checks that they
+         call no other function that way. -->
+    <rule ref="SlevomatCodingStandard.Namespaces.ReferenceUsedNamesOnly.ReferenceViaFallbackGlobalName">
+        <exclude-pattern>src/Service/Nic/RandomNic.php</exclude-pattern>
+    </rule>
+
 </ruleset>

@@ -9,6 +9,7 @@ use ErrorException;
 use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\TestCase as PHPUnitTestCase;
 
 use function restore_error_handler;
@@ -20,6 +21,15 @@ use function set_error_handler;
 abstract class TestCase extends PHPUnitTestCase
 {
     use MockeryPHPUnitIntegration;
+
+    /**
+     * Clears what the test set for the PHP functions that the tests replace
+     */
+    #[After]
+    protected function resetReplacedFunctions(): void
+    {
+        ReplacedFunctions::reset();
+    }
 
     /**
      * Configures and returns a mock object
