@@ -15,10 +15,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 - **Breaking:** The value of each `Ramsey\Identifier\Uuid\NamespaceId` case is the namespace's 16 bytes, so `NamespaceId::Dns->value` is a string of bytes and `NamespaceId::tryFrom()` takes bytes, not a UUID string.
 - **Breaking:** `TimeSourceFailure`, `RandomSourceFailure`, and `MissingFunction` are in `Ramsey\Identifier\Exception`. The first two were in `Ramsey\Identifier\Service\BytesGenerator`, and the third was in `Ramsey\Identifier\Service\Os`.
+- **Breaking:** The constructors of `Ramsey\Identifier\Uuid\UuidV4Factory` and `Ramsey\Identifier\Uuid\MicrosoftGuidFactory` take no parameter. Each factory calls `random_bytes()` itself.
 - `Ramsey\Identifier\Snowflake\Epoch::toIso8601()` writes a UTC offset as `+00:00`, as in `1970-01-01T00:00:00.000+00:00`.
 - `Ramsey\Identifier\Uuid\UntypedUuid::getVariant()` returns `Variant::Ncs` for the nil UUID and `Variant::Future` for the max UUID, which is what their bits say under RFC 9562 section 4.1 and what `NilUuid` and `MaxUuid` return.
 - `compareTo()` on every identifier returns `-1`, `0`, or `1`.
-- `Ramsey\Identifier\Service\Nic\RandomNic::address()` throws `Ramsey\Identifier\Exception\RandomSourceFailure` when PHP cannot get a random number from the system, with PHP's exception as the previous one.
+- `Ramsey\Identifier\Service\Nic\RandomNic::address()` and `create()` on `Ramsey\Identifier\Uuid\UuidV4Factory` and `MicrosoftGuidFactory` throw `Ramsey\Identifier\Exception\RandomSourceFailure` when PHP cannot get random bytes or a random number from the system, with PHP's exception as the previous one.
 
 ### Removed
 

@@ -31,6 +31,7 @@ use Ramsey\Identifier\Uuid\UuidV7;
 use Ramsey\Identifier\Uuid\UuidV7Factory;
 use Ramsey\Identifier\Uuid\UuidV8;
 use Ramsey\Identifier\Uuid\Version;
+use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
 use ReflectionMethod;
 
@@ -714,10 +715,12 @@ class UuidFactoryTest extends TestCase
         $factory = new UuidFactory(
             v1Factory: new UuidV1Factory(nic: $nic),
             v2Factory: new UuidV2Factory(nic: $nic),
-            v4Factory: new UuidV4Factory(new FixedBytesGenerator($bytes)),
+            v4Factory: new UuidV4Factory(),
             v6Factory: new UuidV6Factory(nic: $nic),
             v7Factory: new UuidV7Factory(new FixedBytesGenerator($bytes)),
         );
+
+        ReplacedFunctions::returns('random_bytes', $bytes);
 
         $this->assertSame('01020304-0506-4708-890a-0b0c0d0e0f10', $factory->create()->toString());
         $this->assertSame('01020304-0506-4708-890a-0b0c0d0e0f10', $factory->v4()->toString());

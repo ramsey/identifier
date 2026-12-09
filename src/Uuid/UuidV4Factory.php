@@ -27,10 +27,10 @@ namespace Ramsey\Identifier\Uuid;
 
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Service\BytesGenerator\BytesGenerator;
-use Ramsey\Identifier\Service\BytesGenerator\RandomBytesGenerator;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 use Ramsey\Identifier\UuidFactory as UuidFactoryInterface;
+use Random\RandomException;
 
 use function strlen;
 
@@ -42,17 +42,19 @@ final class UuidV4Factory implements UuidFactoryInterface
     use StandardFactory;
 
     /**
-     * @param BytesGenerator $bytesGenerator A random generator used to generate
-     *     bytes; defaults to {@see RandomBytesGenerator}
+     * @throws RandomSourceFailure if PHP cannot get random bytes from the
+     *     system
      */
-    public function __construct(private readonly BytesGenerator $bytesGenerator = new RandomBytesGenerator())
-    {
-    }
-
     #[Override]
     public function create(): UuidV4
     {
-        return UuidV4::fromRawBytes($this->bytesGenerator->bytes());
+        try {
+            $bytes = random_bytes(16);
+        } catch (RandomException $exception) {
+            throw new RandomSourceFailure('Unable to get random bytes from the system', previous: $exception);
+        }
+
+        return UuidV4::fromRawBytes($bytes);
     }
 
     /**

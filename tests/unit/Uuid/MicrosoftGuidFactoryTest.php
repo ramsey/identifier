@@ -5,11 +5,9 @@ declare(strict_types=1);
 namespace Ramsey\Test\Identifier\Uuid;
 
 use Brick\Math\BigInteger;
-use DateTimeInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Service\BytesGenerator\BytesGenerator;
-use Ramsey\Identifier\Service\BytesGenerator\FixedBytesGenerator;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Uuid\MicrosoftGuidFactory;
 use Ramsey\Identifier\Uuid\UuidFactory;
 use Ramsey\Identifier\Uuid\UuidV1;
@@ -22,7 +20,9 @@ use Ramsey\Identifier\Uuid\UuidV7;
 use Ramsey\Identifier\Uuid\UuidV8;
 use Ramsey\Identifier\Uuid\Variant;
 use Ramsey\Identifier\Uuid\Version;
+use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
+use Random\RandomException;
 
 use function bin2hex;
 use function sprintf;
@@ -46,39 +46,46 @@ class MicrosoftGuidFactoryTest extends TestCase
 
     public function testCreateAppliesTheVersionAndVariantInGuidByteOrder(): void
     {
-        $factory = new MicrosoftGuidFactory(
-            new FixedBytesGenerator("\x01\x02\x03\x04\x05\x06\xf7\x08\xff\x0a\x0b\x0c\x0d\x0e\x0f\x10"),
-        );
+        $lengths = [];
+        ReplacedFunctions::replace('random_bytes', static function (int $length) use (&$lengths): string {
+            $lengths[] = $length;
 
-        $guid = $factory->create();
+            return "\x01\x02\x03\x04\x05\x06\xf7\x08\xff\x0a\x0b\x0c\x0d\x0e\x0f\x10";
+        });
 
+        $guid = $this->factory->create();
+
+        $this->assertSame([16], $lengths);
         $this->assertSame("\x04\x03\x02\x01\x06\x05\x08\x47\xdf\x0a\x0b\x0c\x0d\x0e\x0f\x10", $guid->toBytes());
         $this->assertSame('01020304-0506-4708-df0a-0b0c0d0e0f10', $guid->toString());
         $this->assertSame(Variant::Microsoft, $guid->getVariant());
         $this->assertSame(Version::Random, $guid->getVersion());
-
-        $factory = new MicrosoftGuidFactory(
-            new FixedBytesGenerator("\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"),
-        );
-
-        $this->assertSame('00000000-0000-4000-c000-000000000000', $factory->create()->toString());
     }
 
-    public function testCreateThrowsWhenTheBytesGeneratorDoesNotReturn16Bytes(): void
+    public function testCreateDrawsNewRandomBytesForEachGuid(): void
     {
-        $factory = new MicrosoftGuidFactory(new class implements BytesGenerator {
-            public function bytes(int $length = 16, ?DateTimeInterface $dateTime = null): string
-            {
-                return "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f";
-            }
-        });
-
-        $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(
-            'When applying the version and variant bits, the bytes must be a 16-byte octet string',
+        ReplacedFunctions::returns(
+            'random_bytes',
+            "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00",
+            "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff",
         );
 
-        $factory->create();
+        $this->assertSame('00000000-0000-4000-c000-000000000000', $this->factory->create()->toString());
+        $this->assertSame('ffffffff-ffff-4fff-dfff-ffffffffffff', $this->factory->create()->toString());
+    }
+
+    public function testCreateThrowsWhenTheRandomSourceFails(): void
+    {
+        $failure = new RandomException('no random source');
+        ReplacedFunctions::throws('random_bytes', $failure);
+
+        try {
+            $this->factory->create();
+            $this->fail('A GUID was created without a random source');
+        } catch (RandomSourceFailure $exception) {
+            $this->assertSame('Unable to get random bytes from the system', $exception->getMessage());
+            $this->assertSame($failure, $exception->getPrevious());
+        }
     }
 
     public function testCreateFromBytes(): void

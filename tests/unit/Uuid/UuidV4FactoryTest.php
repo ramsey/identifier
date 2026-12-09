@@ -6,9 +6,11 @@ namespace Ramsey\Test\Identifier\Uuid;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Service\BytesGenerator\BytesGenerator;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Uuid\UuidV4Factory;
+use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
+use Random\RandomException;
 
 use function sprintf;
 
@@ -183,18 +185,42 @@ class UuidV4FactoryTest extends TestCase
         ];
     }
 
-    public function testCreateThrowsExceptionWhenTheBytesGeneratorDoesNotReturn16Bytes(): void
+    public function testCreateSetsTheVersionAndVariantOn16RandomBytes(): void
     {
-        $bytesGenerator = $this->mockery(BytesGenerator::class);
-        $bytesGenerator->expects('bytes')->andReturn("\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00");
+        $lengths = [];
+        ReplacedFunctions::replace('random_bytes', static function (int $length) use (&$lengths): string {
+            $lengths[] = $length;
 
-        $factory = new UuidV4Factory($bytesGenerator);
+            return "\x01\x02\x03\x04\x05\x06\xf7\x08\xff\x0a\x0b\x0c\x0d\x0e\x0f\x10";
+        });
 
-        $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(
-            'When applying the version and variant bits, the bytes must be a 16-byte octet string',
+        $this->assertSame('01020304-0506-4708-bf0a-0b0c0d0e0f10', $this->factory->create()->toString());
+        $this->assertSame([16], $lengths);
+    }
+
+    public function testCreateDrawsNewRandomBytesForEachUuid(): void
+    {
+        ReplacedFunctions::returns(
+            'random_bytes',
+            "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00",
+            "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff",
         );
 
-        $factory->create();
+        $this->assertSame('00000000-0000-4000-8000-000000000000', $this->factory->create()->toString());
+        $this->assertSame('ffffffff-ffff-4fff-bfff-ffffffffffff', $this->factory->create()->toString());
+    }
+
+    public function testCreateThrowsWhenTheRandomSourceFails(): void
+    {
+        $failure = new RandomException('no random source');
+        ReplacedFunctions::throws('random_bytes', $failure);
+
+        try {
+            $this->factory->create();
+            $this->fail('A UUID was created without a random source');
+        } catch (RandomSourceFailure $exception) {
+            $this->assertSame('Unable to get random bytes from the system', $exception->getMessage());
+            $this->assertSame($failure, $exception->getPrevious());
+        }
     }
 }

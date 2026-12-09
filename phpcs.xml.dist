@@ -28,6 +28,8 @@
          call no other function that way. -->
     <rule ref="SlevomatCodingStandard.Namespaces.ReferenceUsedNamesOnly.ReferenceViaFallbackGlobalName">
         <exclude-pattern>src/Service/Nic/RandomNic.php</exclude-pattern>
+        <exclude-pattern>src/Uuid/MicrosoftGuidFactory.php</exclude-pattern>
+        <exclude-pattern>src/Uuid/UuidV4Factory.php</exclude-pattern>
     </rule>
 
 </ruleset>

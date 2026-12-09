@@ -28,17 +28,15 @@ namespace Ramsey\Identifier\Uuid;
 use Override;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Internal\Integer128;
 use Ramsey\Identifier\Internal\IntegerString;
-use Ramsey\Identifier\Service\BytesGenerator\BytesGenerator;
-use Ramsey\Identifier\Service\BytesGenerator\RandomBytesGenerator;
 use Ramsey\Identifier\Uuid\Internal\Binary;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 use Ramsey\Identifier\UuidFactory as UuidFactoryInterface;
+use Random\RandomException;
 
-use function chr;
 use function is_string;
-use function ord;
 use function sprintf;
 use function strlen;
 use function substr;
@@ -55,35 +53,24 @@ final readonly class MicrosoftGuidFactory implements UuidFactoryInterface
     use StandardFactory;
 
     /**
-     * Constructs a factory for creating Microsoft GUIDs
-     *
-     * @param BytesGenerator $bytesGenerator A random generator used to generate
-     *     bytes; defaults to {@see RandomBytesGenerator}
-     */
-    public function __construct(private BytesGenerator $bytesGenerator = new RandomBytesGenerator())
-    {
-    }
-
-    /**
-     * @throws InvalidArgument when the bytes generator does not return 16 bytes
+     * @throws RandomSourceFailure if PHP cannot get random bytes from the
+     *     system
      */
     #[Override]
     public function create(): MicrosoftGuid
     {
-        $bytes = $this->bytesGenerator->bytes();
-
-        if (strlen($bytes) !== 16) {
-            throw new InvalidArgument(
-                'When applying the version and variant bits, the bytes must be a 16-byte octet string',
-            );
+        try {
+            $bytes = random_bytes(16);
+        } catch (RandomException $exception) {
+            throw new RandomSourceFailure('Unable to get random bytes from the system', previous: $exception);
         }
 
         // The first three fields are in little-endian byte order, so the
         // version is in the eighth byte.
         return new MicrosoftGuid(
             $bytes[3] . $bytes[2] . $bytes[1] . $bytes[0] . $bytes[5] . $bytes[4] . $bytes[7]
-            . chr(ord($bytes[6]) & 0x0f | 0x40)
-            . chr(ord($bytes[8]) & 0x1f | 0xc0)
+            . ($bytes[6] & "\x0f" | "\x40")
+            . ($bytes[8] & "\x1f" | "\xc0")
             . substr($bytes, 9),
         );
     }

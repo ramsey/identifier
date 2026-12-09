@@ -10,3 +10,4 @@ declare(strict_types=1);
 
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/functions/Service/Nic.php';
+require __DIR__ . '/functions/Uuid.php';

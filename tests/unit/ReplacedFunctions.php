@@ -30,6 +30,7 @@ final class ReplacedFunctions
      */
     public const array NAMES = [
         'function_exists',
+        'random_bytes',
         'random_int',
     ];
 
