@@ -32,7 +32,7 @@ use Ramsey\Identifier\Uuid\Internal\Binary;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 use Ramsey\Identifier\UuidFactory as UuidFactoryInterface;
 
-use function hash;
+use function md5;
 use function strlen;
 
 /**
@@ -65,7 +65,7 @@ final class UuidV3Factory implements UuidFactoryInterface
             ? $namespace->value
             : Binary::getNetworkBytes($namespace);
 
-        return UuidV3::fromRawBytes(hash('md5', $namespaceBytes . $name, true));
+        return UuidV3::fromRawBytes(md5($namespaceBytes . $name, true));
     }
 
     /**

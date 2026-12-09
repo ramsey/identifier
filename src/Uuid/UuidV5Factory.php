@@ -32,7 +32,7 @@ use Ramsey\Identifier\Uuid\Internal\Binary;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 use Ramsey\Identifier\UuidFactory as UuidFactoryInterface;
 
-use function hash;
+use function sha1;
 use function strlen;
 use function substr;
 
@@ -66,7 +66,7 @@ final class UuidV5Factory implements UuidFactoryInterface
             ? $namespace->value
             : Binary::getNetworkBytes($namespace);
 
-        return UuidV5::fromRawBytes(substr(hash('sha1', $namespaceBytes . $name, true), 0, 16));
+        return UuidV5::fromRawBytes(substr(sha1($namespaceBytes . $name, true), 0, 16));
     }
 
     /**
