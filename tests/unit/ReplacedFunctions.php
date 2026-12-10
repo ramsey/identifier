@@ -37,6 +37,8 @@ final class ReplacedFunctions
         'microtime',
         'net_get_interfaces',
         'php_uname',
+        'posix_getegid',
+        'posix_geteuid',
         'random_bytes',
         'random_int',
         'shell_exec',

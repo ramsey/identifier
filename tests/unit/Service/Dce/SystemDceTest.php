@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace Ramsey\Test\Identifier\Service\Dce;
 
+use Closure;
 use Exception;
-use Hamcrest\Type\IsInteger;
+use LogicException;
+use PHPUnit\Framework\Attributes\After;
+use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\PreserveGlobalState;
-use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\TestWith;
 use Psr\SimpleCache\CacheException;
 use Psr\SimpleCache\CacheInterface;
@@ -16,13 +17,51 @@ use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\MissingFunction;
 use Ramsey\Identifier\Service\Dce\DceIdentifierNotFound;
 use Ramsey\Identifier\Service\Dce\SystemDce;
-use Ramsey\Identifier\Service\Os\Os;
+use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
+use ReflectionClass;
 
 use function implode;
+use function sprintf;
 
 class SystemDceTest extends TestCase
 {
+    private const string GROUP_NOT_FOUND = 'Unable to get a group identifier using the system DCE service; please '
+        . 'provide a custom identifier or use a different DCE service class';
+
+    private const string USER_NOT_FOUND = 'Unable to get a user identifier using the system DCE service; please '
+        . 'provide a custom identifier or use a different DCE service class';
+
+    /**
+     * The commands that shell_exec() received, in order
+     *
+     * @var list<string>
+     */
+    private array $commands = [];
+
+    /**
+     * Clears the identifiers the class keeps for the process, and makes each
+     * function that reads from the system throw, so that a test reads only
+     * what it has set
+     */
+    #[Before]
+    protected function isolateFromTheSystem(): void
+    {
+        $this->clearStoredIdentifiers();
+
+        foreach (['php_uname', 'posix_getegid', 'posix_geteuid', 'shell_exec'] as $function) {
+            ReplacedFunctions::throws($function, new LogicException(sprintf('Unexpected call to %s()', $function)));
+        }
+    }
+
+    #[After]
+    protected function clearStoredIdentifiers(): void
+    {
+        $class = new ReflectionClass(SystemDce::class);
+        $class->setStaticPropertyValue('groupId', null);
+        $class->setStaticPropertyValue('userId', null);
+    }
+
     public function testOrgId(): void
     {
         $dce = new SystemDce(orgId: 4001);
@@ -42,17 +81,34 @@ class SystemDceTest extends TestCase
         $dce->orgId();
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testGroupId(): void
+    /**
+     * @param int<0, 4294967295> $orgId
+     */
+    #[TestWith([0])]
+    #[TestWith([0xffffffff])]
+    public function testOrgIdAcceptsIdentifiersAtTheLimits(int $orgId): void
     {
-        $dce = new SystemDce();
-
-        $this->assertGreaterThanOrEqual(0, $dce->groupId());
+        $this->assertSame($orgId, (new SystemDce(orgId: $orgId))->orgId());
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
+    public function testWhenOrgIdIsNegative(): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('The DCE org ID must be a positive 32-bit integer or null');
+
+        /** @phpstan-ignore argument.type */
+        new SystemDce(orgId: -1);
+    }
+
+    public function testWhenOrgIdIsOutOfBounds(): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('The DCE org ID must be a positive 32-bit integer or null');
+
+        /** @phpstan-ignore argument.type */
+        new SystemDce(orgId: 0x100000000);
+    }
+
     public function testGroupIdFromCache(): void
     {
         $cache = $this->mockery(CacheInterface::class);
@@ -66,25 +122,23 @@ class SystemDceTest extends TestCase
         $this->assertSame(5001, $dce->groupId());
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testGroupIdFromCacheSetsIdentifierOnCache(): void
     {
+        $this->useSystem('Linux');
+        ReplacedFunctions::returns('posix_getegid', 1000);
+
         $cache = $this->mockery(CacheInterface::class);
         $cache->expects('get')->with('__ramsey_id_63ba1027')->andReturnNull();
-        $cache->expects('set')->with('__ramsey_id_63ba1027', new IsInteger())->andReturnTrue();
+        $cache->expects('set')->with('__ramsey_id_63ba1027', 1000)->andReturnTrue();
 
         $dce = new SystemDce(cache: $cache);
-        $groupId = $dce->groupId();
 
-        $this->assertGreaterThanOrEqual(0, $groupId);
+        $this->assertSame(1000, $dce->groupId());
 
         // Assert subsequent calls do not attempt to fetch from cache.
-        $this->assertSame($groupId, $dce->groupId());
+        $this->assertSame(1000, $dce->groupId());
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testGroupIdFromCacheThrowsException(): void
     {
         $exception = new class extends Exception implements CacheException {
@@ -95,17 +149,15 @@ class SystemDceTest extends TestCase
 
         $dce = new SystemDce(cache: $cache);
 
-        $this->expectException(DceIdentifierNotFound::class);
-        $this->expectExceptionMessage(
-            'Unable to get a group identifier using the system DCE service; please provide a custom identifier '
-            . 'or use a different DCE service class',
-        );
-
-        $dce->groupId();
+        try {
+            $dce->groupId();
+            $this->fail('Expected ' . DceIdentifierNotFound::class);
+        } catch (DceIdentifierNotFound $caught) {
+            $this->assertSame(self::GROUP_NOT_FOUND, $caught->getMessage());
+            $this->assertSame($exception, $caught->getPrevious());
+        }
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testGroupIdThrowsExceptionWhenIdentifierNotFound(): void
     {
         $cache = $this->mockery(CacheInterface::class);
@@ -113,72 +165,177 @@ class SystemDceTest extends TestCase
 
         $dce = new SystemDce(cache: $cache);
 
-        $this->expectException(DceIdentifierNotFound::class);
-        $this->expectExceptionMessage(
-            'Unable to get a group identifier using the system DCE '
-            . 'service; please provide a custom identifier or use '
-            . 'a different DCE service class',
-        );
-
-        $dce->groupId();
+        try {
+            $dce->groupId();
+            $this->fail('Expected ' . DceIdentifierNotFound::class);
+        } catch (DceIdentifierNotFound $caught) {
+            $this->assertSame(self::GROUP_NOT_FOUND, $caught->getMessage());
+            $this->assertNull($caught->getPrevious());
+        }
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testGroupIdPosix(): void
+    public function testGroupIdAcceptsZeroFromCache(): void
     {
-        $os = $this->mockery(Os::class);
-        $os->expects('getOsFamily')->andReturn('Unknown');
-        $os->expects('run')->with('id -g')->andReturn('42');
+        $cache = $this->mockery(CacheInterface::class);
+        $cache->allows('get')->andReturn(0);
 
-        $dce = new SystemDce(os: $os);
-
-        $this->assertSame(42, $dce->groupId());
+        $this->assertSame(0, (new SystemDce(cache: $cache))->groupId());
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testGroupIdNotFoundPosix(): void
+    #[TestWith(['Linux', 1000])]
+    #[TestWith(['Darwin', 501])]
+    #[TestWith(['FreeBSD', 1001])]
+    #[TestWith(['SunOS', 100])]
+    #[TestWith(['Linux', 0])]
+    #[TestWith(['Linux', 4294967295])]
+    public function testGroupIdIsReadWithThePosixFunction(string $system, int $id): void
     {
-        $os = $this->mockery(Os::class);
-        $os->expects('getOsFamily')->andReturn('Unknown');
-        $os->expects('run')->with('id -g')->andReturn('');
+        $this->useSystem($system);
+        ReplacedFunctions::returns('posix_getegid', $id);
 
-        $dce = new SystemDce(os: $os);
+        $dce = new SystemDce();
 
-        $this->expectException(DceIdentifierNotFound::class);
-        $this->expectExceptionMessage(
-            'Unable to get a group identifier using the system DCE '
-            . 'service; please provide a custom identifier or use '
-            . 'a different DCE service class',
-        );
+        $this->assertSame($id, $dce->groupId());
 
-        $dce->groupId();
+        // No command is run when the function exists.
+        $this->assertSame([], $this->commands);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
+    public function testGroupIdIsKeptForEveryObjectOfTheProcess(): void
+    {
+        $this->useSystem('Linux');
+        ReplacedFunctions::returns('posix_getegid', 1000, 2000);
+
+        $this->assertSame(1000, (new SystemDce())->groupId());
+        $this->assertSame(1000, (new SystemDce())->groupId());
+    }
+
+    #[TestWith(['42', 42])]
+    #[TestWith(["42\n", 42])]
+    #[TestWith([" 42\r\n", 42])]
+    #[TestWith(['0', 0])]
+    #[TestWith(['4294967295', 4294967295])]
+    public function testGroupIdPosix(string $output, int $expected): void
+    {
+        $this->useSystem('SunOS');
+        ReplacedFunctions::remove('posix_getegid');
+        $this->useCommandOutput($output);
+
+        $dce = new SystemDce();
+
+        $this->assertSame($expected, $dce->groupId());
+        $this->assertSame(['id -g 2>&1'], $this->commands);
+    }
+
+    #[TestWith([''])]
+    #[TestWith([" \n"])]
+    #[TestWith([null])]
+    #[TestWith([false])]
+    public function testGroupIdNotFoundPosix(string | false | null $output): void
+    {
+        $this->useSystem('SunOS');
+        ReplacedFunctions::remove('posix_getegid');
+        $this->useCommandOutput($output);
+
+        $dce = new SystemDce();
+
+        try {
+            $dce->groupId();
+            $this->fail('Expected ' . DceIdentifierNotFound::class);
+        } catch (DceIdentifierNotFound $caught) {
+            $this->assertSame(self::GROUP_NOT_FOUND, $caught->getMessage());
+            $this->assertNull($caught->getPrevious());
+        }
+
+        $this->assertSame(['id -g 2>&1'], $this->commands);
+    }
+
+    #[TestWith(['Linux'])]
+    #[TestWith(['SunOS'])]
+    public function testGroupIdThrowsExceptionWhenAFunctionIsNotAvailable(string $system): void
+    {
+        $this->useSystem($system);
+        ReplacedFunctions::remove('posix_getegid');
+        ReplacedFunctions::remove('shell_exec');
+
+        $this->assertNotFoundForAMissingFunction(
+            self::GROUP_NOT_FOUND,
+            static fn (): int => (new SystemDce())->groupId(),
+        );
+    }
+
+    public function testGroupIdOnWindowsThrowsExceptionWhenShellExecIsNotAvailable(): void
+    {
+        // The posix function exists, to show that it is not used on Windows.
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::returns('posix_getegid', 1000);
+        ReplacedFunctions::remove('shell_exec');
+
+        $this->assertNotFoundForAMissingFunction(
+            self::GROUP_NOT_FOUND,
+            static fn (): int => (new SystemDce())->groupId(),
+        );
+    }
+
+    #[TestWith(['posix_getegid', 42])]
+    #[TestWith(['shell_exec', '42'])]
+    public function testGroupIdLooksForEachFunctionOnceForEachObject(string $function, int | string $result): void
+    {
+        $this->useSystem('Linux');
+        ReplacedFunctions::remove('posix_getegid');
+        ReplacedFunctions::remove('shell_exec');
+
+        $dce = new SystemDce();
+
+        // The function is there again, but the object was made without it.
+        ReplacedFunctions::returns($function, $result);
+
+        try {
+            $dce->groupId();
+            $this->fail('Expected ' . DceIdentifierNotFound::class);
+        } catch (DceIdentifierNotFound $exception) {
+            $this->assertInstanceOf(MissingFunction::class, $exception->getPrevious());
+        }
+
+        $this->assertSame(42, (new SystemDce())->groupId());
+    }
+
     #[DataProvider('provideWindowsGroupValues')]
-    public function testGroupIdWindows(string $whoamiResponse, ?int $expectedId): void
+    public function testGroupIdWindows(string $whoamiResponse, ?int $expectedId = null): void
     {
-        $os = $this->mockery(Os::class);
-        $os->expects('getOsFamily')->andReturn('Windows');
-        $os->expects('run')->with('whoami /groups /fo csv /nh')->andReturn($whoamiResponse);
+        // The posix function throws if it is called, as isolateFromTheSystem()
+        // set it.
+        $this->useSystem('Windows NT');
+        $this->useCommandOutput($whoamiResponse);
 
-        $dce = new SystemDce(os: $os);
+        $dce = new SystemDce();
 
         if ($expectedId === null) {
-            $this->expectException(DceIdentifierNotFound::class);
-            $this->expectExceptionMessage(
-                'Unable to get a group identifier using the system DCE '
-                . 'service; please provide a custom identifier or use '
-                . 'a different DCE service class',
-            );
-
-            $dce->groupId();
+            try {
+                $dce->groupId();
+                $this->fail('Expected ' . DceIdentifierNotFound::class);
+            } catch (DceIdentifierNotFound $caught) {
+                $this->assertSame(self::GROUP_NOT_FOUND, $caught->getMessage());
+                $this->assertNull($caught->getPrevious());
+            }
         } else {
             $this->assertSame($expectedId, $dce->groupId());
         }
+
+        $this->assertSame(['whoami /groups /fo csv /nh 2>&1'], $this->commands);
+    }
+
+    #[TestWith([null])]
+    #[TestWith([false])]
+    public function testGroupIdWindowsNotFoundWhenTheCommandReturnsNoOutput(?false $output): void
+    {
+        $this->useSystem('Windows NT');
+        $this->useCommandOutput($output);
+
+        $this->expectException(DceIdentifierNotFound::class);
+        $this->expectExceptionMessage(self::GROUP_NOT_FOUND);
+
+        (new SystemDce())->groupId();
     }
 
     /**
@@ -357,17 +514,6 @@ class SystemDceTest extends TestCase
         ];
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testUserId(): void
-    {
-        $dce = new SystemDce();
-
-        $this->assertGreaterThanOrEqual(0, $dce->userId());
-    }
-
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testUserIdFromCache(): void
     {
         $cache = $this->mockery(CacheInterface::class);
@@ -381,25 +527,23 @@ class SystemDceTest extends TestCase
         $this->assertSame(6001, $dce->userId());
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testUserIdFromCacheSetsIdentifierOnCache(): void
     {
+        $this->useSystem('Linux');
+        ReplacedFunctions::returns('posix_geteuid', 1000);
+
         $cache = $this->mockery(CacheInterface::class);
         $cache->expects('get')->with('__ramsey_id_63e41035')->andReturnNull();
-        $cache->expects('set')->with('__ramsey_id_63e41035', new IsInteger())->andReturnTrue();
+        $cache->expects('set')->with('__ramsey_id_63e41035', 1000)->andReturnTrue();
 
         $dce = new SystemDce(cache: $cache);
-        $userId = $dce->userId();
 
-        $this->assertGreaterThanOrEqual(0, $userId);
+        $this->assertSame(1000, $dce->userId());
 
         // Assert subsequent calls do not attempt to fetch from cache.
-        $this->assertSame($userId, $dce->userId());
+        $this->assertSame(1000, $dce->userId());
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testUserIdFromCacheThrowsException(): void
     {
         $exception = new class extends Exception implements CacheException {
@@ -410,17 +554,15 @@ class SystemDceTest extends TestCase
 
         $dce = new SystemDce(cache: $cache);
 
-        $this->expectException(DceIdentifierNotFound::class);
-        $this->expectExceptionMessage(
-            'Unable to get a user identifier using the system DCE service; please provide a custom identifier '
-            . 'or use a different DCE service class',
-        );
-
-        $dce->userId();
+        try {
+            $dce->userId();
+            $this->fail('Expected ' . DceIdentifierNotFound::class);
+        } catch (DceIdentifierNotFound $caught) {
+            $this->assertSame(self::USER_NOT_FOUND, $caught->getMessage());
+            $this->assertSame($exception, $caught->getPrevious());
+        }
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testUserIdThrowsExceptionWhenIdentifierNotFound(): void
     {
         $cache = $this->mockery(CacheInterface::class);
@@ -428,77 +570,177 @@ class SystemDceTest extends TestCase
 
         $dce = new SystemDce(cache: $cache);
 
-        $this->expectException(DceIdentifierNotFound::class);
-        $this->expectExceptionMessage(
-            'Unable to get a user identifier using the system DCE '
-            . 'service; please provide a custom identifier or use '
-            . 'a different DCE service class',
-        );
-
-        $dce->userId();
+        try {
+            $dce->userId();
+            $this->fail('Expected ' . DceIdentifierNotFound::class);
+        } catch (DceIdentifierNotFound $caught) {
+            $this->assertSame(self::USER_NOT_FOUND, $caught->getMessage());
+            $this->assertNull($caught->getPrevious());
+        }
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testUserIdPosix(): void
+    public function testUserIdAcceptsZeroFromCache(): void
     {
-        $os = $this->mockery(Os::class);
-        $os->expects('getOsFamily')->andReturn('Unknown');
-        $os->expects('run')->with('id -u')->andReturn('142');
+        $cache = $this->mockery(CacheInterface::class);
+        $cache->allows('get')->andReturn(0);
 
-        $dce = new SystemDce(os: $os);
-
-        $this->assertSame(142, $dce->userId());
+        $this->assertSame(0, (new SystemDce(cache: $cache))->userId());
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testUserIdNotFoundPosix(): void
+    #[TestWith(['Linux', 1000])]
+    #[TestWith(['Darwin', 501])]
+    #[TestWith(['FreeBSD', 1001])]
+    #[TestWith(['SunOS', 100])]
+    #[TestWith(['Linux', 0])]
+    #[TestWith(['Linux', 4294967295])]
+    public function testUserIdIsReadWithThePosixFunction(string $system, int $id): void
     {
-        $os = $this->mockery(Os::class);
-        $os->expects('getOsFamily')->andReturn('Unknown');
-        $os->expects('run')->with('id -u')->andReturn('');
+        $this->useSystem($system);
+        ReplacedFunctions::returns('posix_geteuid', $id);
 
-        $dce = new SystemDce(os: $os);
+        $dce = new SystemDce();
 
-        $this->expectException(DceIdentifierNotFound::class);
-        $this->expectExceptionMessage(
-            'Unable to get a user identifier using the system DCE '
-            . 'service; please provide a custom identifier or use '
-            . 'a different DCE service class',
-        );
+        $this->assertSame($id, $dce->userId());
 
-        $dce->userId();
+        // No command is run when the function exists.
+        $this->assertSame([], $this->commands);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
+    public function testUserIdIsKeptForEveryObjectOfTheProcess(): void
+    {
+        $this->useSystem('Linux');
+        ReplacedFunctions::returns('posix_geteuid', 1000, 2000);
+
+        $this->assertSame(1000, (new SystemDce())->userId());
+        $this->assertSame(1000, (new SystemDce())->userId());
+    }
+
+    #[TestWith(['42', 42])]
+    #[TestWith(["42\n", 42])]
+    #[TestWith([" 42\r\n", 42])]
+    #[TestWith(['0', 0])]
+    #[TestWith(['4294967295', 4294967295])]
+    public function testUserIdPosix(string $output, int $expected): void
+    {
+        $this->useSystem('SunOS');
+        ReplacedFunctions::remove('posix_geteuid');
+        $this->useCommandOutput($output);
+
+        $dce = new SystemDce();
+
+        $this->assertSame($expected, $dce->userId());
+        $this->assertSame(['id -u 2>&1'], $this->commands);
+    }
+
+    #[TestWith([''])]
+    #[TestWith([" \n"])]
+    #[TestWith([null])]
+    #[TestWith([false])]
+    public function testUserIdNotFoundPosix(string | false | null $output): void
+    {
+        $this->useSystem('SunOS');
+        ReplacedFunctions::remove('posix_geteuid');
+        $this->useCommandOutput($output);
+
+        $dce = new SystemDce();
+
+        try {
+            $dce->userId();
+            $this->fail('Expected ' . DceIdentifierNotFound::class);
+        } catch (DceIdentifierNotFound $caught) {
+            $this->assertSame(self::USER_NOT_FOUND, $caught->getMessage());
+            $this->assertNull($caught->getPrevious());
+        }
+
+        $this->assertSame(['id -u 2>&1'], $this->commands);
+    }
+
+    #[TestWith(['Linux'])]
+    #[TestWith(['SunOS'])]
+    public function testUserIdThrowsExceptionWhenAFunctionIsNotAvailable(string $system): void
+    {
+        $this->useSystem($system);
+        ReplacedFunctions::remove('posix_geteuid');
+        ReplacedFunctions::remove('shell_exec');
+
+        $this->assertNotFoundForAMissingFunction(
+            self::USER_NOT_FOUND,
+            static fn (): int => (new SystemDce())->userId(),
+        );
+    }
+
+    public function testUserIdOnWindowsThrowsExceptionWhenShellExecIsNotAvailable(): void
+    {
+        // The posix function exists, to show that it is not used on Windows.
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::returns('posix_geteuid', 1000);
+        ReplacedFunctions::remove('shell_exec');
+
+        $this->assertNotFoundForAMissingFunction(
+            self::USER_NOT_FOUND,
+            static fn (): int => (new SystemDce())->userId(),
+        );
+    }
+
+    #[TestWith(['posix_geteuid', 42])]
+    #[TestWith(['shell_exec', '42'])]
+    public function testUserIdLooksForEachFunctionOnceForEachObject(string $function, int | string $result): void
+    {
+        $this->useSystem('Linux');
+        ReplacedFunctions::remove('posix_geteuid');
+        ReplacedFunctions::remove('shell_exec');
+
+        $dce = new SystemDce();
+
+        // The function is there again, but the object was made without it.
+        ReplacedFunctions::returns($function, $result);
+
+        try {
+            $dce->userId();
+            $this->fail('Expected ' . DceIdentifierNotFound::class);
+        } catch (DceIdentifierNotFound $exception) {
+            $this->assertInstanceOf(MissingFunction::class, $exception->getPrevious());
+        }
+
+        $this->assertSame(42, (new SystemDce())->userId());
+    }
+
     #[DataProvider('provideWindowsUserValues')]
-    public function testUserIdWindows(
-        string $whoamiResponse,
-        ?int $expectedId = null,
-    ): void {
-        $os = $this->mockery(Os::class);
-        $os->expects('getOsFamily')->andReturn('Windows');
+    public function testUserIdWindows(string $whoamiResponse, ?int $expectedId = null): void
+    {
+        // The posix function throws if it is called, as isolateFromTheSystem()
+        // set it.
+        $this->useSystem('Windows NT');
+        $this->useCommandOutput($whoamiResponse);
 
-        $os->expects('run')
-            ->with('whoami /user /fo csv /nh')
-            ->andReturn($whoamiResponse);
-
-        $dce = new SystemDce(os: $os);
+        $dce = new SystemDce();
 
         if ($expectedId === null) {
-            $this->expectException(DceIdentifierNotFound::class);
-            $this->expectExceptionMessage(
-                'Unable to get a user identifier using the system DCE '
-                . 'service; please provide a custom identifier or use '
-                . 'a different DCE service class',
-            );
-
-            $dce->userId();
+            try {
+                $dce->userId();
+                $this->fail('Expected ' . DceIdentifierNotFound::class);
+            } catch (DceIdentifierNotFound $caught) {
+                $this->assertSame(self::USER_NOT_FOUND, $caught->getMessage());
+                $this->assertNull($caught->getPrevious());
+            }
         } else {
             $this->assertSame($expectedId, $dce->userId());
         }
+
+        $this->assertSame(['whoami /user /fo csv /nh 2>&1'], $this->commands);
+    }
+
+    #[TestWith([null])]
+    #[TestWith([false])]
+    public function testUserIdWindowsNotFoundWhenTheCommandReturnsNoOutput(?false $output): void
+    {
+        $this->useSystem('Windows NT');
+        $this->useCommandOutput($output);
+
+        $this->expectException(DceIdentifierNotFound::class);
+        $this->expectExceptionMessage(self::USER_NOT_FOUND);
+
+        (new SystemDce())->userId();
     }
 
     /**
@@ -526,127 +768,56 @@ class SystemDceTest extends TestCase
         ];
     }
 
-    public function testWhenOrgIdIsNegative(): void
+    public function testGroupIdAndUserIdAreReadSeparately(): void
     {
-        $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage('The DCE org ID must be a positive 32-bit integer or null');
+        $this->useSystem('Linux');
+        ReplacedFunctions::returns('posix_getegid', 20);
+        ReplacedFunctions::returns('posix_geteuid', 501);
 
-        /** @phpstan-ignore argument.type */
-        new SystemDce(orgId: -1);
-    }
+        $dce = new SystemDce();
 
-    public function testWhenOrgIdIsOutOfBounds(): void
-    {
-        $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage('The DCE org ID must be a positive 32-bit integer or null');
-
-        /** @phpstan-ignore argument.type */
-        new SystemDce(orgId: 0x100000000);
-    }
-
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testGroupIdThrowsExceptionWhenAFunctionIsNotAvailable(): void
-    {
-        $missingFunction = new MissingFunction('shell_exec() is not available on this system');
-
-        $os = $this->mockery(Os::class);
-        $os->expects('getOsFamily')->andReturn('Unknown');
-        $os->expects('run')->with('id -g')->andThrow($missingFunction);
-
-        $dce = new SystemDce(os: $os);
-
-        try {
-            $dce->groupId();
-            $this->fail('Expected ' . DceIdentifierNotFound::class);
-        } catch (DceIdentifierNotFound $exception) {
-            $this->assertSame(
-                'Unable to get a group identifier using the system DCE service; please provide a custom identifier '
-                . 'or use a different DCE service class',
-                $exception->getMessage(),
-            );
-            $this->assertSame($missingFunction, $exception->getPrevious());
-        }
-    }
-
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testUserIdThrowsExceptionWhenAFunctionIsNotAvailable(): void
-    {
-        $missingFunction = new MissingFunction('shell_exec() is not available on this system');
-
-        $os = $this->mockery(Os::class);
-        $os->expects('getOsFamily')->andReturn('Unknown');
-        $os->expects('run')->with('id -u')->andThrow($missingFunction);
-
-        $dce = new SystemDce(os: $os);
-
-        try {
-            $dce->userId();
-            $this->fail('Expected ' . DceIdentifierNotFound::class);
-        } catch (DceIdentifierNotFound $exception) {
-            $this->assertSame(
-                'Unable to get a user identifier using the system DCE service; please provide a custom identifier '
-                . 'or use a different DCE service class',
-                $exception->getMessage(),
-            );
-            $this->assertSame($missingFunction, $exception->getPrevious());
-        }
+        $this->assertSame(501, $dce->userId());
+        $this->assertSame(20, $dce->groupId());
     }
 
     /**
-     * @param int<0, 4294967295> $orgId
+     * Makes php_uname() return the name for the operating system
      */
-    #[TestWith([0])]
-    #[TestWith([0xffffffff])]
-    public function testOrgIdAcceptsIdentifiersAtTheLimits(int $orgId): void
+    private function useSystem(string $name): void
     {
-        $this->assertSame($orgId, (new SystemDce(orgId: $orgId))->orgId());
+        ReplacedFunctions::returns('php_uname', $name);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testGroupIdAcceptsZeroFromCache(): void
+    /**
+     * Makes shell_exec() return the output for every command, and records
+     * each command it receives
+     */
+    private function useCommandOutput(string | false | null $output): void
     {
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->allows('get')->andReturn(0);
+        ReplacedFunctions::replace('shell_exec', function (string $command) use ($output): string | false | null {
+            $this->commands[] = $command;
 
-        $this->assertSame(0, (new SystemDce(cache: $cache))->groupId());
+            return $output;
+        });
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testGroupIdNotFoundWhenPosixCommandReturnsOnlyWhitespace(): void
+    /**
+     * Asserts that the call throws DceIdentifierNotFound with the message, and
+     * that the previous exception says shell_exec() is not available
+     *
+     * @param Closure(): int $call
+     */
+    private function assertNotFoundForAMissingFunction(string $message, Closure $call): void
     {
-        $os = $this->mockery(Os::class);
-        $os->expects('getOsFamily')->andReturn('Unknown');
-        $os->expects('run')->with('id -g')->andReturn(" \n");
+        try {
+            $call();
+            $this->fail('Expected ' . DceIdentifierNotFound::class);
+        } catch (DceIdentifierNotFound $caught) {
+            $previous = $caught->getPrevious();
 
-        $this->expectException(DceIdentifierNotFound::class);
-
-        (new SystemDce(os: $os))->groupId();
-    }
-
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testUserIdAcceptsZeroFromCache(): void
-    {
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->allows('get')->andReturn(0);
-
-        $this->assertSame(0, (new SystemDce(cache: $cache))->userId());
-    }
-
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testUserIdNotFoundWhenPosixCommandReturnsOnlyWhitespace(): void
-    {
-        $os = $this->mockery(Os::class);
-        $os->expects('getOsFamily')->andReturn('Unknown');
-        $os->expects('run')->with('id -u')->andReturn(" \n");
-
-        $this->expectException(DceIdentifierNotFound::class);
-
-        (new SystemDce(os: $os))->userId();
+            $this->assertSame($message, $caught->getMessage());
+            $this->assertInstanceOf(MissingFunction::class, $previous);
+            $this->assertSame('shell_exec() is not available on this system', $previous->getMessage());
+        }
     }
 }

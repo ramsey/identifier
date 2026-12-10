@@ -30,8 +30,7 @@ use Psr\SimpleCache\CacheException;
 use Psr\SimpleCache\CacheInterface;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\MissingFunction;
-use Ramsey\Identifier\Service\Os\Os;
-use Ramsey\Identifier\Service\Os\PhpOs;
+use Ramsey\Identifier\Internal\OperatingSystem;
 
 use function min;
 use function preg_match;
@@ -47,6 +46,11 @@ use const PREG_SPLIT_NO_EMPTY;
 /**
  * Retrieves user, group, and organization IDs from the system for generating
  * DCE Security (version 2) UUIDs
+ *
+ * On Windows, the user and group IDs are read from the output of whoami. On
+ * every other system, they are the effective user and group IDs of the
+ * process, read with PHP's posix_geteuid() and posix_getegid() functions, or
+ * from the output of id when the posix extension is not loaded.
  *
  * Organization IDs cannot be retrieved from the system. If using these, you
  * must provide a custom organization ID upon instantiation.
@@ -91,6 +95,10 @@ final class SystemDce implements Dce
      */
     private static ?int $userId = null;
 
+    private readonly bool $hasPosixGetegid;
+    private readonly bool $hasPosixGeteuid;
+    private readonly bool $hasShellExec;
+
     /**
      * @param int<0, 4294967295> | null $orgId An organization ID must be
      *     provided if using the {@see self::orgId()} method
@@ -103,11 +111,14 @@ final class SystemDce implements Dce
     public function __construct(
         private readonly ?int $orgId = null,
         private readonly ?CacheInterface $cache = null,
-        private readonly Os $os = new PhpOs(),
     ) {
         if ($this->orgId !== null && ($this->orgId < 0 || $this->orgId > 0xffffffff)) {
             throw new InvalidArgument('The DCE org ID must be a positive 32-bit integer or null');
         }
+
+        $this->hasPosixGetegid = function_exists('posix_getegid');
+        $this->hasPosixGeteuid = function_exists('posix_geteuid');
+        $this->hasShellExec = function_exists('shell_exec');
     }
 
     /**
@@ -183,10 +194,17 @@ final class SystemDce implements Dce
 
     /**
      * @return int<0, 4294967295> | null
+     *
+     * @throws MissingFunction
      */
     private function getPosixGid(): ?int
     {
-        $gid = trim($this->os->run('id -g'));
+        if ($this->hasPosixGetegid) {
+            /** @var int<0, 4294967295> */
+            return posix_getegid();
+        }
+
+        $gid = trim($this->run('id -g'));
 
         /** @var int<0, 4294967295> | null */
         return $gid === '' ? null : (int) $gid;
@@ -194,10 +212,17 @@ final class SystemDce implements Dce
 
     /**
      * @return int<0, 4294967295> | null
+     *
+     * @throws MissingFunction
      */
     private function getPosixUid(): ?int
     {
-        $uid = trim($this->os->run('id -u'));
+        if ($this->hasPosixGeteuid) {
+            /** @var int<0, 4294967295> */
+            return posix_geteuid();
+        }
+
+        $uid = trim($this->run('id -u'));
 
         /** @var int<0, 4294967295> | null */
         return $uid === '' ? null : (int) $uid;
@@ -205,10 +230,12 @@ final class SystemDce implements Dce
 
     /**
      * @return int<0, 4294967295> | null
+     *
+     * @throws MissingFunction
      */
     private function getSystemGid(): ?int
     {
-        return match ($this->os->getOsFamily()) {
+        return match (OperatingSystem::family()) {
             'Windows' => $this->getWindowsGid(),
             default => $this->getPosixGid(),
         };
@@ -218,6 +245,7 @@ final class SystemDce implements Dce
      * @return int<0, 4294967295> | null
      *
      * @throws CacheException
+     * @throws MissingFunction
      */
     private function getSystemGidFromCache(): ?int
     {
@@ -238,10 +266,12 @@ final class SystemDce implements Dce
 
     /**
      * @return int<0, 4294967295> | null
+     *
+     * @throws MissingFunction
      */
     private function getSystemUid(): ?int
     {
-        return match ($this->os->getOsFamily()) {
+        return match (OperatingSystem::family()) {
             'Windows' => $this->getWindowsUid(),
             default => $this->getPosixUid(),
         };
@@ -251,6 +281,7 @@ final class SystemDce implements Dce
      * @return int<0, 4294967295> | null
      *
      * @throws CacheException
+     * @throws MissingFunction
      */
     private function getSystemUidFromCache(): ?int
     {
@@ -289,10 +320,12 @@ final class SystemDce implements Dce
      * @link https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-identifiers#well-known-sids Well-known SIDs
      *
      * @return int<0, 4294967295> | null
+     *
+     * @throws MissingFunction
      */
     private function getWindowsGid(): ?int
     {
-        $response = $this->os->run('whoami /groups /fo csv /nh');
+        $response = $this->run('whoami /groups /fo csv /nh');
 
         $builtInRids = [];
         $otherRids = [];
@@ -347,10 +380,12 @@ final class SystemDce implements Dce
      * @link https://www.windows-commandline.com/get-sid-of-user/ Get SID of user
      *
      * @return int<0, 4294967295> | null
+     *
+     * @throws MissingFunction
      */
     private function getWindowsUid(): ?int
     {
-        $response = $this->os->run('whoami /user /fo csv /nh');
+        $response = $this->run('whoami /user /fo csv /nh');
 
         if ($response === '') {
             return null;
@@ -364,5 +399,20 @@ final class SystemDce implements Dce
 
         /** @var int<0, 4294967295> */
         return (int) trim(substr($sid, $lastHyphen + 1));
+    }
+
+    /**
+     * Executes the command and returns its full output
+     *
+     * @throws MissingFunction if shell_exec() is not available on this system
+     */
+    private function run(string $command): string
+    {
+        if (!$this->hasShellExec) {
+            throw new MissingFunction('shell_exec() is not available on this system');
+        }
+
+        // Redirect stderr to stdout.
+        return (string) @shell_exec($command . ' 2>&1');
     }
 }
