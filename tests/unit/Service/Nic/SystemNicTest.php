@@ -689,6 +689,57 @@ class SystemNicTest extends TestCase
         $this->assertSame(['netstat -ie 2>&1'], $this->commands);
     }
 
+    public function testAddressOnSolarisIsReadFromDladm(): void
+    {
+        $this->useSystem('SunOS');
+        $this->useCommandOutput("52:54:0:10:0:6\n");
+
+        $this->assertSame('525400100006', (new SystemNic())->address());
+        $this->assertSame(['/usr/sbin/dladm show-phys -m -p -o address 2>&1'], $this->commands);
+    }
+
+    #[TestWith(["8:0:27:b8:42:c6\n", '080027b842c6'])]
+    #[TestWith(["08:00:27:B8:42:C6\n", '080027B842C6'])]
+    #[TestWith(["a:B:c:D:e:F\n", '0a0B0c0D0e0F'])]
+    #[TestWith(['0:0:0:0:0:1', '000000000001'])]
+    #[TestWith(["0:0:0:0:0:0\n8:0:27:b8:42:c6\n", '080027b842c6'])]
+    #[TestWith(["00:00:00:00:00:00\n8:0:27:b8:42:c6\n", '080027b842c6'])]
+    #[TestWith(["8:0:27:b8:42:c6\n52:54:0:10:0:6\n", '080027b842c6'])]
+    #[TestWith(["dladm: not an address\n8:0:27:b8:42:c6\n", '080027b842c6'])]
+    public function testAddressOnSolarisHasTwoDigitsForEachPartOfTheFirstAddress(
+        string $output,
+        string $expected,
+    ): void {
+        $this->useSystem('SunOS');
+        $this->useCommandOutput($output);
+
+        $this->assertSame($expected, (new SystemNic())->address());
+    }
+
+    #[TestWith(["dladm: insufficient privileges\n"])]
+    #[TestWith(['52\:54\:0\:10\:0\:6'])]
+    #[TestWith(['52:54:0:10:0'])]
+    #[TestWith(['52:54:0:10:0:6:7'])]
+    #[TestWith(['052:54:0:10:0:6'])]
+    #[TestWith(['52:54:0:10:0:006'])]
+    #[TestWith(['5g:54:0:10:0:6'])]
+    #[TestWith(['52:54::10:0:6'])]
+    #[TestWith(['52-54-0-10-0-6'])]
+    #[TestWith(['net0 52:54:0:10:0:6'])]
+    #[TestWith(['52:54:0:10:0:6 yes'])]
+    #[TestWith(['0:0:0:0:0:0'])]
+    #[TestWith([''])]
+    #[TestWith([null])]
+    #[TestWith([false])]
+    public function testAddressOnSolarisUsesRandomNicIfDladmPrintsNoAddress(string | false | null $output): void
+    {
+        $this->useSystem('SunOS');
+        $this->useCommandOutput($output);
+
+        $this->assertSame(self::RANDOM_ADDRESS, (new SystemNic())->address());
+        $this->assertSame(['/usr/sbin/dladm show-phys -m -p -o address 2>&1'], $this->commands);
+    }
+
     public function testAddressUsesRandomNicIfAddressNotFound(): void
     {
         $netstat = <<<'NETSTAT'
@@ -702,7 +753,7 @@ class SystemNicTest extends TestCase
                       RX bytes:0 (0.0 B)  TX bytes:0 (0.0 B)
             NETSTAT;
 
-        $this->useSystem('SunOS');
+        $this->useSystem('Haiku');
         $this->useCommandOutput($netstat);
 
         $nic = new SystemNic();

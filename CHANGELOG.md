@@ -47,6 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - `Ramsey\Identifier\Ulid\UlidFactory::createFromString()` returns a `NilUlid` for a nil value written with the letter O, such as `OOOOOOOOOOOOOOOOOOOOOOOOOO`.
 - `create()` on `Ramsey\Identifier\Uuid\UuidV1Factory`, `UuidV2Factory`, and `UuidV6Factory` throws `InvalidArgument` with a message that names the address when a `Ramsey\Identifier\Service\Nic\Nic` returns an address that is not 1 to 12 hexadecimal characters.
 - `Ramsey\Identifier\Uuid\MicrosoftGuid::getLocalDomain()` throws `Ramsey\Identifier\Exception\NotConvertible` for a version 2 GUID whose local domain value is not a `Ramsey\Identifier\Uuid\DceDomain` case.
+- On Solaris and illumos, `Ramsey\Identifier\Service\Nic\SystemNic` finds the hardware address with `dladm show-phys`.
 
 ## [0.2.0] - 2026-11-24
 

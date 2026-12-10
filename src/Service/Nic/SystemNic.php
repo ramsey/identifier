@@ -31,11 +31,13 @@ use Psr\SimpleCache\CacheInterface;
 use Ramsey\Identifier\Exception\MissingFunction;
 use Ramsey\Identifier\Internal\OperatingSystem;
 
+use function explode;
 use function is_string;
 use function preg_match;
 use function preg_match_all;
 use function str_replace;
 use function trim;
+use function vsprintf;
 
 use const GLOB_NOSORT;
 use const PREG_PATTERN_ORDER;
@@ -46,9 +48,9 @@ use const PREG_PATTERN_ORDER;
  * On Linux, the address is read from the sysfs interface, and from the output
  * of netstat when sysfs has none. On Windows, it is read with PHP's
  * net_get_interfaces() function, and from the output of ipconfig when that
- * function finds none. On every other system, it is read from the output of
- * ifconfig or netstat. When no address is found, a {@see RandomNic} generates
- * one.
+ * function finds none. On Solaris and illumos, it is read from the output of
+ * dladm. On every other system, it is read from the output of ifconfig or
+ * netstat. When no address is found, a {@see RandomNic} generates one.
  */
 final class SystemNic implements Nic
 {
@@ -63,6 +65,14 @@ final class SystemNic implements Nic
      */
     private const string IFCONFIG_PATTERN =
         '/(?<![0-9a-f:-])[0-9a-f]{2}([:-])[0-9a-f]{2}(?:\1[0-9a-f]{2}){4}(?![0-9a-f:-])/i';
+
+    /**
+     * Pattern to match a line of dladm output that is an address
+     *
+     * dladm leaves out the first digit of a pair when that digit is zero, as
+     * in 8:0:27:b8:42:c6.
+     */
+    private const string DLADM_PATTERN = '/^[0-9a-f]{1,2}(?::[0-9a-f]{1,2}){5}$/im';
 
     /**
      * Pattern to match addresses in sysfs stream output
@@ -161,7 +171,7 @@ final class SystemNic implements Nic
 
         if ($address === '') {
             try {
-                $address = $this->getIfconfig();
+                $address = OperatingSystem::family() === 'Solaris' ? $this->getDladm() : $this->getIfconfig();
             } catch (MissingFunction) {
                 $address = '';
             }
@@ -174,6 +184,28 @@ final class SystemNic implements Nic
 
         /** @var non-empty-string */
         return str_replace([':', '-'], '', $address);
+    }
+
+    /**
+     * Returns the MAC address from the first physical link on Solaris and
+     * illumos via dladm, with two digits in each pair
+     *
+     * @throws MissingFunction
+     */
+    private function getDladm(): string
+    {
+        $dladm = $this->run('/usr/sbin/dladm show-phys -m -p -o address');
+        preg_match_all(self::DLADM_PATTERN, $dladm, $matches, PREG_PATTERN_ORDER);
+
+        foreach ($matches[0] as $address) {
+            $address = vsprintf('%02s:%02s:%02s:%02s:%02s:%02s', explode(':', $address));
+
+            if ($address !== '00:00:00:00:00:00') {
+                return $address;
+            }
+        }
+
+        return '';
     }
 
     /**
