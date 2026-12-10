@@ -29,23 +29,32 @@ use Override;
 use Psr\SimpleCache\CacheException;
 use Psr\SimpleCache\CacheInterface;
 use Ramsey\Identifier\Exception\MissingFunction;
-use Ramsey\Identifier\Service\Os\Os;
-use Ramsey\Identifier\Service\Os\PhpOs;
+use Ramsey\Identifier\Internal\OperatingSystem;
 
+use function is_string;
 use function preg_match;
 use function preg_match_all;
 use function str_replace;
 use function trim;
 
+use const GLOB_NOSORT;
 use const PREG_PATTERN_ORDER;
 
 /**
  * A NIC that attempts to retrieve a MAC address from the system
+ *
+ * On Linux, the address is read from the sysfs interface, and from the output
+ * of netstat when sysfs has none. On Windows, it is read with PHP's
+ * net_get_interfaces() function, and from the output of ipconfig when that
+ * function finds none. On every other system, it is read from the output of
+ * ifconfig or netstat. When no address is found, a {@see RandomNic} generates
+ * one.
  */
 final class SystemNic implements Nic
 {
     /**
-     * Pattern to match addresses in ifconfig and ipconfig output
+     * Pattern to match addresses in ifconfig, ipconfig, and netstat output,
+     * and in what net_get_interfaces() returns
      *
      * An address is six pairs of hexadecimal digits joined by colons or by
      * hyphens. Six pairs that are part of a longer run of digits and
@@ -76,6 +85,12 @@ final class SystemNic implements Nic
      */
     private static ?string $address = null;
 
+    private readonly bool $hasFileGetContents;
+    private readonly bool $hasGlob;
+    private readonly bool $hasIsReadable;
+    private readonly bool $hasNetGetInterfaces;
+    private readonly bool $hasShellExec;
+
     /**
      * @param CacheInterface | null $cache An optional PSR-16 cache instance to
      *     cache the system address for faster lookups. Be aware that use of a
@@ -83,10 +98,13 @@ final class SystemNic implements Nic
      *     use machine-specific addresses. If you wish for machine-specific
      *     addresses, use of a machine-local cache, such as APCu, is preferable.
      */
-    public function __construct(
-        private readonly ?CacheInterface $cache = null,
-        private readonly Os $os = new PhpOs(),
-    ) {
+    public function __construct(private readonly ?CacheInterface $cache = null)
+    {
+        $this->hasFileGetContents = function_exists('file_get_contents');
+        $this->hasGlob = function_exists('glob');
+        $this->hasIsReadable = function_exists('is_readable');
+        $this->hasNetGetInterfaces = function_exists('net_get_interfaces');
+        $this->hasShellExec = function_exists('shell_exec');
     }
 
     #[Override]
@@ -138,6 +156,10 @@ final class SystemNic implements Nic
         }
 
         if ($address === '') {
+            $address = $this->getNetworkInterfaces();
+        }
+
+        if ($address === '') {
             try {
                 $address = $this->getIfconfig();
             } catch (MissingFunction) {
@@ -157,17 +179,19 @@ final class SystemNic implements Nic
     /**
      * Returns the MAC address from the first system interface via ifconfig,
      * ipconfig, or netstat
+     *
+     * @throws MissingFunction
      */
     private function getIfconfig(): string
     {
-        $command = match ($this->os->getOsFamily()) {
+        $command = match (OperatingSystem::family()) {
             'Windows' => 'ipconfig /all',
             'Darwin' => 'ifconfig',
             'BSD' => 'netstat -i -f link',
             default => 'netstat -ie',
         };
 
-        $ifconfig = $this->os->run($command);
+        $ifconfig = $this->run($command);
         preg_match_all(self::IFCONFIG_PATTERN, $ifconfig, $matches, PREG_PATTERN_ORDER);
 
         foreach ($matches[0] as $address) {
@@ -180,18 +204,57 @@ final class SystemNic implements Nic
     }
 
     /**
-     * Returns the MAC address from the first system interface via the sysfs
-     * interface
+     * Returns the MAC address from the first network interface on Windows that
+     * has one, via net_get_interfaces()
+     *
+     * The interfaces are read in the order the function returns them. A value
+     * is an address when the whole of it is six pairs of hexadecimal digits,
+     * so the eight pairs of a tunnel adapter are not an address.
      */
-    private function getSysfs(): string
+    private function getNetworkInterfaces(): string
     {
-        if ($this->os->getOsFamily() !== 'Linux') {
+        if (!$this->hasNetGetInterfaces || OperatingSystem::family() !== 'Windows') {
             return '';
         }
 
-        foreach ($this->os->glob('/sys/class/net/*/address') as $path) {
-            if ($this->os->isReadable($path)) {
-                $address = trim($this->os->fileGetContents($path));
+        $interfaces = @net_get_interfaces();
+
+        if ($interfaces === false) {
+            return '';
+        }
+
+        foreach ($interfaces as $interface) {
+            $address = $interface['mac'] ?? null;
+
+            if (
+                is_string($address)
+                && $address !== '00:00:00:00:00:00'
+                && $address !== '00-00-00-00-00-00'
+                && preg_match(self::IFCONFIG_PATTERN, $address, $matches) === 1
+                && $matches[0] === $address
+            ) {
+                return $address;
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Returns the MAC address from the first system interface via the sysfs
+     * interface
+     *
+     * @throws MissingFunction
+     */
+    private function getSysfs(): string
+    {
+        if (OperatingSystem::family() !== 'Linux') {
+            return '';
+        }
+
+        foreach ($this->findPaths('/sys/class/net/*/address') as $path) {
+            if ($this->isReadable($path)) {
+                $address = trim($this->readFile($path));
                 if ($address !== '00:00:00:00:00:00' && preg_match(self::SYSFS_PATTERN, $address)) {
                     return $address;
                 }
@@ -199,5 +262,68 @@ final class SystemNic implements Nic
         }
 
         return '';
+    }
+
+    /**
+     * Returns the paths that match the pattern, in the order the system
+     * returns them
+     *
+     * @return list<string>
+     *
+     * @throws MissingFunction if glob() is not available on this system
+     */
+    private function findPaths(string $pattern): array
+    {
+        if (!$this->hasGlob) {
+            throw new MissingFunction('glob() is not available on this system');
+        }
+
+        $paths = @glob($pattern, GLOB_NOSORT);
+
+        return $paths ?: [];
+    }
+
+    /**
+     * Returns true if the file exists and is readable
+     *
+     * @throws MissingFunction if is_readable() is not available on this system
+     */
+    private function isReadable(string $filename): bool
+    {
+        if (!$this->hasIsReadable) {
+            throw new MissingFunction('is_readable() is not available on this system');
+        }
+
+        return is_readable($filename);
+    }
+
+    /**
+     * Returns the entire contents of the file
+     *
+     * @throws MissingFunction if file_get_contents() is not available on this
+     *     system
+     */
+    private function readFile(string $filename): string
+    {
+        if (!$this->hasFileGetContents) {
+            throw new MissingFunction('file_get_contents() is not available on this system');
+        }
+
+        return (string) file_get_contents($filename);
+    }
+
+    /**
+     * Executes the command and returns its full output
+     *
+     * @throws MissingFunction if shell_exec() is not available on this system
+     */
+    private function run(string $command): string
+    {
+        if (!$this->hasShellExec) {
+            throw new MissingFunction('shell_exec() is not available on this system');
+        }
+
+        // Redirect stderr to stdout.
+        return (string) @shell_exec($command . ' 2>&1');
     }
 }

@@ -5,44 +5,87 @@ declare(strict_types=1);
 namespace Ramsey\Test\Identifier\Service\Nic;
 
 use Exception;
-use Mockery;
-use PHPUnit\Framework\Attributes\PreserveGlobalState;
-use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use LogicException;
+use PHPUnit\Framework\Attributes\After;
+use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Framework\Attributes\TestWith;
 use Psr\SimpleCache\CacheException;
 use Psr\SimpleCache\CacheInterface;
-use Ramsey\Identifier\Exception\MissingFunction;
 use Ramsey\Identifier\Service\Nic\MacAddressNotFound;
+use Ramsey\Identifier\Service\Nic\RandomNic;
 use Ramsey\Identifier\Service\Nic\SystemNic;
-use Ramsey\Identifier\Service\Os\Os;
+use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
+use ReflectionClass;
 
-use function hexdec;
-use function strlen;
-use function strtoupper;
-use function substr;
+use function array_keys;
+use function sprintf;
+
+use const GLOB_NOSORT;
 
 class SystemNicTest extends TestCase
 {
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testAddress(): void
+    private const string NETSTAT_LINE = "enp3s0    Link encap:Ethernet  HWaddr fe:dc:ba:98:76:54\n";
+
+    /**
+     * The address a RandomNic generates from RANDOM_NUMBER
+     */
+    private const string RANDOM_ADDRESS = '133456789abc';
+
+    private const int RANDOM_NUMBER = 0x123456789abc;
+
+    /**
+     * The commands that shell_exec() received, in order
+     *
+     * @var list<string>
+     */
+    private array $commands = [];
+
+    /**
+     * The arguments that glob() received, in order
+     *
+     * @var list<array{string, int}>
+     */
+    private array $globCalls = [];
+
+    /**
+     * The paths that is_readable() received, in order
+     *
+     * @var list<string>
+     */
+    private array $readableCalls = [];
+
+    /**
+     * The paths that file_get_contents() received, in order
+     *
+     * @var list<string>
+     */
+    private array $readCalls = [];
+
+    /**
+     * Clears the addresses the classes keep for the process, and makes each
+     * function that reads from the system throw, so that a test reads only
+     * what it has set
+     */
+    #[Before]
+    protected function isolateFromTheSystem(): void
     {
-        $nic = new SystemNic();
-        $address = $nic->address();
-        $firstOctet = substr($address, 0, 2);
+        $this->clearStoredAddresses();
 
-        $this->assertSame(12, strlen($address));
+        foreach (['file_get_contents', 'glob', 'is_readable', 'net_get_interfaces', 'shell_exec'] as $function) {
+            ReplacedFunctions::throws($function, new LogicException(sprintf('Unexpected call to %s()', $function)));
+        }
 
-        // Assert the multicast bit is not set.
-        $this->assertSame(0, hexdec($firstOctet) & 0x01);
-
-        // Called again returns the same MAC address.
-        $this->assertSame($address, $nic->address());
+        ReplacedFunctions::returns('random_int', self::RANDOM_NUMBER);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
+    #[After]
+    protected function clearStoredAddresses(): void
+    {
+        (new ReflectionClass(SystemNic::class))->setStaticPropertyValue('address', null);
+        (new ReflectionClass(RandomNic::class))->setStaticPropertyValue('address', null);
+    }
+
     public function testAddressFoundInCache(): void
     {
         $cache = $this->mockery(CacheInterface::class);
@@ -56,29 +99,35 @@ class SystemNicTest extends TestCase
         $this->assertSame('aabbccddeeff', $nic->address());
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testAddressStoredInCache(): void
     {
+        $this->useSystem('Darwin');
+        $this->useCommandOutput('ether ec:35:86:38:c8:c2');
+
         $cache = $this->mockery(CacheInterface::class);
         $cache->expects('get')->with('__ramsey_id_34f20f6f')->andReturnNull();
-        $cache
-            ->expects('set')
-            ->with('__ramsey_id_34f20f6f', Mockery::pattern('/^[0-9a-f]{12}$/i'))
-            ->andReturnTrue();
+        $cache->expects('set')->with('__ramsey_id_34f20f6f', 'ec358638c8c2')->andReturnTrue();
 
         $nic = new SystemNic($cache);
-        $address = $nic->address();
 
-        $this->assertSame(12, strlen($address));
+        $this->assertSame('ec358638c8c2', $nic->address());
 
         // This second assertion tests that the cache get() and set() methods
         // are not called again, and that we still get the same address.
-        $this->assertSame($address, $nic->address());
+        $this->assertSame('ec358638c8c2', $nic->address());
+        $this->assertSame(['ifconfig 2>&1'], $this->commands);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
+    public function testAddressIsKeptForEveryObjectOfTheProcess(): void
+    {
+        $this->useSystem('Darwin');
+        $this->useCommandOutput('ether ec:35:86:38:c8:c2');
+
+        $this->assertSame('ec358638c8c2', (new SystemNic())->address());
+        $this->assertSame('ec358638c8c2', (new SystemNic())->address());
+        $this->assertSame(['ifconfig 2>&1'], $this->commands);
+    }
+
     public function testAddressOnWindows(): void
     {
         $ipconfig = <<<'IPCONFIG'
@@ -116,22 +165,19 @@ class SystemNicTest extends TestCase
                Autoconfiguration Enabled . . . . : Yes
             IPCONFIG;
 
-        $os = $this->mockery(Os::class, [
-            'getOsFamily' => 'Windows',
-        ]);
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::returns('net_get_interfaces', []);
+        $this->useCommandOutput($ipconfig);
 
-        $os->expects('run')->with('ipconfig /all')->andReturn($ipconfig);
-
-        $nic = new SystemNic(os: $os);
+        $nic = new SystemNic();
 
         $this->assertSame('080027B842C6', $nic->address());
 
         // Called again returns the same MAC address.
         $this->assertSame('080027B842C6', $nic->address());
+        $this->assertSame(['ipconfig /all 2>&1'], $this->commands);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testAddressOnWindowsServer2025(): void
     {
         $ipconfig = <<<'IPCONFIG'
@@ -164,17 +210,14 @@ class SystemNicTest extends TestCase
                NetBIOS over Tcpip. . . . . . . . : Enabled
             IPCONFIG;
 
-        $os = $this->mockery(Os::class, [
-            'getOsFamily' => 'Windows',
-        ]);
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::returns('net_get_interfaces', []);
+        $this->useCommandOutput($ipconfig);
 
-        $os->expects('run')->with('ipconfig /all')->andReturn($ipconfig);
-
-        $this->assertSame('0AFFFC71A4DD', (new SystemNic(os: $os))->address());
+        $this->assertSame('0AFFFC71A4DD', (new SystemNic())->address());
+        $this->assertSame(['ipconfig /all 2>&1'], $this->commands);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testAddressIsNotTakenFromALongerValueThatComesFirst(): void
     {
         $ipconfig = <<<'IPCONFIG'
@@ -188,17 +231,13 @@ class SystemNicTest extends TestCase
                Physical Address. . . . . . . . . : 08-00-27-B8-42-C6
             IPCONFIG;
 
-        $os = $this->mockery(Os::class, [
-            'getOsFamily' => 'Windows',
-        ]);
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::returns('net_get_interfaces', []);
+        $this->useCommandOutput($ipconfig);
 
-        $os->expects('run')->with('ipconfig /all')->andReturn($ipconfig);
-
-        $this->assertSame('080027B842C6', (new SystemNic(os: $os))->address());
+        $this->assertSame('080027B842C6', (new SystemNic())->address());
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     #[TestWith(['DHCPv6 Client DUID. . . . . . . . : 00-01-00-01-32-96-5C-C8-0A-FF-D7-85-4C-0B'])]
     #[TestWith(['00-01-00-01-32-96-5C'])]
     #[TestWith(['infiniband 80:00:02:08:fe:80:00:00:00:00:00:00:00:02:c9:03:00:1e:f4:21'])]
@@ -210,44 +249,233 @@ class SystemNicTest extends TestCase
     #[TestWith(['08-00-27-B8-42-C61'])]
     #[TestWith(['08-00-27:B8-42-C6'])]
     #[TestWith(['08-00-27-B8-42'])]
+    #[TestWith(['00-00-00-00-00-00'])]
+    #[TestWith(['00:00:00:00:00:00'])]
+    #[TestWith([''])]
     public function testAddressUsesRandomNicWhenTheOnlyCandidateIsNotAnAddress(string $output): void
     {
-        $os = $this->mockery(Os::class, [
-            'getOsFamily' => 'Windows',
-        ]);
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::returns('net_get_interfaces', []);
+        $this->useCommandOutput($output);
 
-        $os->expects('run')->with('ipconfig /all')->andReturn($output);
-
-        $address = (new SystemNic(os: $os))->address();
-
-        $this->assertSame(12, strlen($address));
-
-        // Assert the multicast bit is set, since this is a random MAC address.
-        $this->assertSame(1, hexdec(substr($address, 0, 2)) & 0x01);
+        $this->assertSame(self::RANDOM_ADDRESS, (new SystemNic())->address());
+        $this->assertSame(['ipconfig /all 2>&1'], $this->commands);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    #[TestWith(['08-00-27-B8-42-C6'])]
-    #[TestWith(['08:00:27:b8:42:c6'])]
-    #[TestWith(["08-00-27-B8-42-C6\r\n"])]
-    #[TestWith(['ether 08:00:27:b8:42:c6'])]
-    #[TestWith(['08:00:27:b8:42:c6 ether'])]
-    #[TestWith(['(08-00-27-B8-42-C6)'])]
-    #[TestWith(['Physical Address. . . . . . . . . : 00-00-00-00-00-00 08-00-27-B8-42-C6'])]
-    public function testAddressIsFoundAtTheEdgesOfTheOutput(string $output): void
+    #[TestWith(['08-00-27-B8-42-C6', '080027B842C6'])]
+    #[TestWith(['08:00:27:b8:42:c6', '080027b842c6'])]
+    #[TestWith(["08-00-27-B8-42-C6\r\n", '080027B842C6'])]
+    #[TestWith(['ether 08:00:27:b8:42:c6', '080027b842c6'])]
+    #[TestWith(['08:00:27:b8:42:c6 ether', '080027b842c6'])]
+    #[TestWith(['(08-00-27-B8-42-C6)', '080027B842C6'])]
+    #[TestWith(['Physical Address. . . . . . . . . : 00-00-00-00-00-00 08-00-27-B8-42-C6', '080027B842C6'])]
+    #[TestWith(['00:00:00:00:00:00 08:00:27:b8:42:c6 0a:ff:fc:71:a4:dd', '080027b842c6'])]
+    public function testAddressIsFoundAtTheEdgesOfTheOutput(string $output, string $expected): void
     {
-        $os = $this->mockery(Os::class, [
-            'getOsFamily' => 'Windows',
-        ]);
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::returns('net_get_interfaces', []);
+        $this->useCommandOutput($output);
 
-        $os->expects('run')->with('ipconfig /all')->andReturn($output);
-
-        $this->assertSame('080027B842C6', strtoupper((new SystemNic(os: $os))->address()));
+        $this->assertSame($expected, (new SystemNic())->address());
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
+    public function testAddressOnWindowsIsReadFromTheNetworkInterfaces(): void
+    {
+        $this->useSystem('Windows NT');
+        $this->useCommandOutput('Physical Address. . . . . . . . . : 0A-FF-FC-71-A4-DD');
+        ReplacedFunctions::returns('net_get_interfaces', [
+            'Ethernet' => [
+                'description' => 'Example Network Adapter',
+                'mac' => '08-00-27-B8-42-C6',
+                'mtu' => 1500,
+                'unicast' => [['flags' => 1, 'family' => 2, 'address' => '192.0.2.15', 'netmask' => '255.255.255.0']],
+                'up' => true,
+            ],
+            'Ethernet 2' => [
+                'description' => 'Example Network Adapter #2',
+                'mac' => '0A-FF-FC-71-A4-DD',
+                'mtu' => 1500,
+                'up' => true,
+            ],
+        ]);
+
+        $nic = new SystemNic();
+
+        $this->assertSame('080027B842C6', $nic->address());
+
+        // Called again returns the same MAC address.
+        $this->assertSame('080027B842C6', $nic->address());
+
+        // No command is run when the function finds an address.
+        $this->assertSame([], $this->commands);
+    }
+
+    public function testAddressOnWindowsIsReadFromTheNetworkInterfacesWhenShellExecIsNotAvailable(): void
+    {
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::remove('shell_exec');
+        ReplacedFunctions::returns('net_get_interfaces', ['Ethernet' => ['mac' => '08-00-27-B8-42-C6']]);
+
+        $this->assertSame('080027B842C6', (new SystemNic())->address());
+    }
+
+    public function testAddressOnWindowsSkipsAnInterfaceWithNoAddress(): void
+    {
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::returns('net_get_interfaces', [
+            'Loopback Pseudo-Interface 1' => [
+                'description' => 'Software Loopback Interface 1',
+                'mtu' => -1,
+                'up' => true,
+            ],
+            'Ethernet' => ['mac' => '08-00-27-B8-42-C6', 'up' => true],
+            'Ethernet 2' => ['mac' => '0A-FF-FC-71-A4-DD', 'up' => true],
+        ]);
+
+        $this->assertSame('080027B842C6', (new SystemNic())->address());
+        $this->assertSame([], $this->commands);
+    }
+
+    #[TestWith(['00-00-00-00-00-00'])]
+    #[TestWith(['00:00:00:00:00:00'])]
+    #[TestWith(['00-00-00-00-00-00-00-E0'])]
+    #[TestWith(['08-00-27-B8-42-C6-01-02'])]
+    #[TestWith(['08-00-27-B8-42'])]
+    #[TestWith(['08-00-27-B8-42-C'])]
+    #[TestWith(['08-00-27-B8-42-C6-'])]
+    #[TestWith(['-08-00-27-B8-42-C6'])]
+    #[TestWith([' 08-00-27-B8-42-C6'])]
+    #[TestWith(['08-00-27-B8-42-C6 '])]
+    #[TestWith(["08-00-27-B8-42-C6\n"])]
+    #[TestWith(['mac 08-00-27-B8-42-C6'])]
+    #[TestWith(['08-00-27-B8-42-C6 (preferred)'])]
+    #[TestWith(['08-00-27:B8-42-C6'])]
+    #[TestWith(['080027B842C6'])]
+    #[TestWith(['08-00-27-B8-42-G6'])]
+    #[TestWith([''])]
+    #[TestWith([null])]
+    #[TestWith([false])]
+    #[TestWith([8])]
+    #[TestWith([['08-00-27-B8-42-C6']])]
+    public function testAddressOnWindowsSkipsAValueThatIsNotAnAddress(mixed $value): void
+    {
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::returns('net_get_interfaces', [
+            'Example' => ['mac' => $value],
+            'Ethernet' => ['mac' => '0A-FF-FC-71-A4-DD'],
+        ]);
+
+        $address = $this->callWithoutPhpErrors(static fn (): string => (new SystemNic())->address());
+
+        $this->assertSame('0AFFFC71A4DD', $address);
+        $this->assertSame([], $this->commands);
+    }
+
+    #[TestWith(['08-00-27-B8-42-C6'])]
+    #[TestWith([null])]
+    #[TestWith([false])]
+    #[TestWith([8])]
+    public function testAddressOnWindowsSkipsAnInterfaceThatIsNotAnArray(mixed $interface): void
+    {
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::returns('net_get_interfaces', [
+            'Example' => $interface,
+            'Ethernet' => ['mac' => '0A-FF-FC-71-A4-DD'],
+        ]);
+
+        $this->assertSame('0AFFFC71A4DD', (new SystemNic())->address());
+        $this->assertSame([], $this->commands);
+    }
+
+    #[TestWith(['08-00-27-b8-42-c6', '080027b842c6'])]
+    #[TestWith(['08:00:27:b8:42:c6', '080027b842c6'])]
+    #[TestWith(['08:00:27:B8:42:C6', '080027B842C6'])]
+    #[TestWith(['0a-Ff-fC-71-A4-dd', '0aFffC71A4dd'])]
+    #[TestWith(['00-00-00-00-00-01', '000000000001'])]
+    #[TestWith(['10-00-00-00-00-00', '100000000000'])]
+    public function testAddressOnWindowsKeepsTheCaseOfTheLetters(string $value, string $expected): void
+    {
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::returns('net_get_interfaces', ['Ethernet' => ['mac' => $value]]);
+
+        $this->assertSame($expected, (new SystemNic())->address());
+        $this->assertSame([], $this->commands);
+    }
+
+    public function testAddressOnWindowsRunsIpconfigWhenNetGetInterfacesIsNotAvailable(): void
+    {
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::remove('net_get_interfaces');
+        $this->useCommandOutput('Physical Address. . . . . . . . . : 08-00-27-B8-42-C6');
+
+        $this->assertSame('080027B842C6', (new SystemNic())->address());
+        $this->assertSame(['ipconfig /all 2>&1'], $this->commands);
+    }
+
+    public function testAddressOnWindowsRunsIpconfigWhenNetGetInterfacesFails(): void
+    {
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::returns('net_get_interfaces', false);
+        $this->useCommandOutput('Physical Address. . . . . . . . . : 08-00-27-B8-42-C6');
+
+        $address = $this->callWithoutPhpErrors(static fn (): string => (new SystemNic())->address());
+
+        $this->assertSame('080027B842C6', $address);
+        $this->assertSame(['ipconfig /all 2>&1'], $this->commands);
+    }
+
+    public function testAddressOnWindowsRunsIpconfigWhenThereAreNoInterfaces(): void
+    {
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::returns('net_get_interfaces', []);
+        $this->useCommandOutput('Physical Address. . . . . . . . . : 08-00-27-B8-42-C6');
+
+        $this->assertSame('080027B842C6', (new SystemNic())->address());
+        $this->assertSame(['ipconfig /all 2>&1'], $this->commands);
+    }
+
+    public function testAddressOnWindowsRunsIpconfigWhenNoInterfaceHasAnAddress(): void
+    {
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::returns('net_get_interfaces', [
+            'Loopback Pseudo-Interface 1' => ['mtu' => -1, 'up' => true],
+            'Example' => ['mac' => '00-00-00-00-00-00'],
+            'isatap.example.test' => ['mac' => '00-00-00-00-00-00-00-E0'],
+        ]);
+        $this->useCommandOutput('Physical Address. . . . . . . . . : 08-00-27-B8-42-C6');
+
+        $this->assertSame('080027B842C6', (new SystemNic())->address());
+        $this->assertSame(['ipconfig /all 2>&1'], $this->commands);
+    }
+
+    public function testAddressOnWindowsUsesRandomNicWhenNeitherLookupIsAvailable(): void
+    {
+        $this->useSystem('Windows NT');
+        ReplacedFunctions::remove('net_get_interfaces');
+        ReplacedFunctions::remove('shell_exec');
+
+        $nic = new SystemNic();
+
+        $this->assertSame(self::RANDOM_ADDRESS, $nic->address());
+
+        // Called again returns the same MAC address.
+        $this->assertSame(self::RANDOM_ADDRESS, $nic->address());
+    }
+
+    #[TestWith(['Darwin'])]
+    #[TestWith(['FreeBSD'])]
+    #[TestWith(['Linux'])]
+    #[TestWith(['SunOS'])]
+    public function testNetGetInterfacesIsCalledOnWindowsOnly(string $system): void
+    {
+        // The function throws if it is called, as isolateFromTheSystem() set it.
+        $this->useSystem($system);
+        $this->useSysfs([]);
+        $this->useCommandOutput('08:00:27:b8:42:c6');
+
+        $this->assertSame('080027b842c6', (new SystemNic())->address());
+    }
+
     public function testAddressOnDarwin(): void
     {
         $ifconfig = <<<'IFCONFIG'
@@ -284,20 +512,20 @@ class SystemNicTest extends TestCase
                 status: inactive
             IFCONFIG;
 
-        $os = $this->mockery(Os::class, [
-            'getOsFamily' => 'Darwin',
-        ]);
+        $this->useSystem('Darwin');
+        $this->useCommandOutput($ifconfig);
 
-        $os->expects('run')->with('ifconfig')->andReturn($ifconfig);
-
-        $nic = new SystemNic(os: $os);
+        $nic = new SystemNic();
 
         $this->assertSame('ec358638c8c2', $nic->address());
+        $this->assertSame(['ifconfig 2>&1'], $this->commands);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testAddressOnBsd(): void
+    #[TestWith(['FreeBSD'])]
+    #[TestWith(['OpenBSD'])]
+    #[TestWith(['NetBSD'])]
+    #[TestWith(['DragonFly'])]
+    public function testAddressOnBsd(string $system): void
     {
         $netstat = <<<'NETSTAT'
             Name    Mtu Network       Address              Ipkts Ierrs Idrop    Opkts Oerrs  Coll
@@ -306,50 +534,44 @@ class SystemNicTest extends TestCase
             lo0   16384 <Link#3>      lo0                      4     0     0        4     0     0
             NETSTAT;
 
-        $os = $this->mockery(Os::class, [
-            'getOsFamily' => 'BSD',
-        ]);
+        $this->useSystem($system);
+        $this->useCommandOutput($netstat);
 
-        $os->expects('run')->with('netstat -i -f link')->andReturn($netstat);
-
-        $nic = new SystemNic(os: $os);
+        $nic = new SystemNic();
 
         $this->assertSame('080027d060a0', $nic->address());
 
         // Called again returns the same MAC address.
         $this->assertSame('080027d060a0', $nic->address());
+        $this->assertSame(['netstat -i -f link 2>&1'], $this->commands);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testAddressOnLinux(): void
     {
-        $os = $this->mockery(Os::class, [
-            'getOsFamily' => 'Linux',
+        $this->useSystem('Linux');
+        $this->useSysfs([
+            '/sys/class/net/foo/address' => null,
+            '/sys/class/net/bar/address' => '00:00:00:00:00:00',
+            '/sys/class/net/baz/address' => 'fe:dc:ba:98:76:54',
+            '/sys/class/net/qux/address' => '08:00:27:d0:60:a0',
         ]);
 
-        $os->expects('glob')->with('/sys/class/net/*/address')->andReturn([
-            '/sys/class/net/foo/address',
-            '/sys/class/net/bar/address',
-            '/sys/class/net/baz/address',
-        ]);
-
-        $os->expects('isReadable')->with('/sys/class/net/foo/address')->andReturnFalse();
-        $os->expects('isReadable')->with('/sys/class/net/bar/address')->andReturnTrue();
-        $os->expects('fileGetContents')->with('/sys/class/net/bar/address')->andReturn('00:00:00:00:00:00');
-        $os->expects('isReadable')->with('/sys/class/net/baz/address')->andReturnTrue();
-        $os->expects('fileGetContents')->with('/sys/class/net/baz/address')->andReturn('fe:dc:ba:98:76:54');
-
-        $nic = new SystemNic(os: $os);
+        $nic = new SystemNic();
 
         $this->assertSame('fedcba987654', $nic->address());
 
         // Called again returns the same MAC address.
         $this->assertSame('fedcba987654', $nic->address());
+
+        $this->assertSame([['/sys/class/net/*/address', GLOB_NOSORT]], $this->globCalls);
+        $this->assertSame(
+            ['/sys/class/net/foo/address', '/sys/class/net/bar/address', '/sys/class/net/baz/address'],
+            $this->readableCalls,
+        );
+        $this->assertSame(['/sys/class/net/bar/address', '/sys/class/net/baz/address'], $this->readCalls);
+        $this->assertSame([], $this->commands);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testAddressOnLinuxFallsBackToNetstat(): void
     {
         $netstat = <<<'NETSTAT'
@@ -379,30 +601,94 @@ class SystemNicTest extends TestCase
                       RX bytes:1094983 (1.0 MB)  TX bytes:1094983 (1.0 MB)
             NETSTAT;
 
-        $os = $this->mockery(Os::class, [
-            'getOsFamily' => 'Linux',
+        $this->useSystem('Linux');
+        $this->useSysfs([
+            '/sys/class/net/foo/address' => null,
+            '/sys/class/net/bar/address' => ' foo bar ',
         ]);
+        $this->useCommandOutput($netstat);
 
-        $os->expects('glob')->with('/sys/class/net/*/address')->andReturn([
-            '/sys/class/net/foo/address',
-            '/sys/class/net/bar/address',
-        ]);
-
-        $os->expects('isReadable')->with('/sys/class/net/foo/address')->andReturnFalse();
-        $os->expects('isReadable')->with('/sys/class/net/bar/address')->andReturnTrue();
-        $os->expects('fileGetContents')->with('/sys/class/net/bar/address')->andReturn(' foo bar ');
-        $os->expects('run')->with('netstat -ie')->andReturn($netstat);
-
-        $nic = new SystemNic(os: $os);
+        $nic = new SystemNic();
 
         $this->assertSame('fedcba987654', $nic->address());
 
         // Called again returns the same MAC address.
         $this->assertSame('fedcba987654', $nic->address());
+        $this->assertSame(['netstat -ie 2>&1'], $this->commands);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
+    #[TestWith(['fe:dc:ba:98:76'])]
+    #[TestWith(['fe:dc:ba:98:76:54:32'])]
+    #[TestWith(['fe-dc-ba-98-76-54'])]
+    #[TestWith(['fedcba987654'])]
+    #[TestWith(['fe:dc:ba:98:76:5g'])]
+    #[TestWith(['address fe:dc:ba:98:76:54'])]
+    #[TestWith(['fe:dc:ba:98:76:54 up'])]
+    #[TestWith([''])]
+    public function testAddressOnLinuxSkipsAFileThatDoesNotHoldAnAddress(string $contents): void
+    {
+        $this->useSystem('Linux');
+        $this->useSysfs([
+            '/sys/class/net/foo/address' => $contents,
+            '/sys/class/net/bar/address' => '08:00:27:d0:60:a0',
+        ]);
+
+        $this->assertSame('080027d060a0', (new SystemNic())->address());
+    }
+
+    public function testAddressOnLinuxKeepsTheCaseOfTheLetters(): void
+    {
+        $this->useSystem('Linux');
+        $this->useSysfs(['/sys/class/net/foo/address' => 'FE:DC:BA:98:76:54']);
+
+        $this->assertSame('FEDCBA987654', (new SystemNic())->address());
+    }
+
+    public function testAddressOnLinuxSkipsAFileThatCannotBeRead(): void
+    {
+        $this->useSystem('Linux');
+        $this->useSysfs([
+            '/sys/class/net/foo/address' => false,
+            '/sys/class/net/bar/address' => '08:00:27:d0:60:a0',
+        ]);
+
+        $this->assertSame('080027d060a0', (new SystemNic())->address());
+        $this->assertSame(['/sys/class/net/foo/address', '/sys/class/net/bar/address'], $this->readCalls);
+    }
+
+    public function testAddressOnLinuxFallsBackToNetstatWhenGlobFails(): void
+    {
+        $this->useSystem('Linux');
+        ReplacedFunctions::returns('glob', false);
+        $this->useCommandOutput(self::NETSTAT_LINE);
+
+        $this->assertSame('fedcba987654', (new SystemNic())->address());
+        $this->assertSame(['netstat -ie 2>&1'], $this->commands);
+    }
+
+    #[TestWith(['Darwin'])]
+    #[TestWith(['FreeBSD'])]
+    #[TestWith(['Windows NT'])]
+    #[TestWith(['SunOS'])]
+    public function testSysfsIsReadOnLinuxOnly(string $system): void
+    {
+        // glob() throws if it is called, as isolateFromTheSystem() set it.
+        $this->useSystem($system);
+        ReplacedFunctions::returns('net_get_interfaces', []);
+        $this->useCommandOutput('08:00:27:b8:42:c6');
+
+        $this->assertSame('080027b842c6', (new SystemNic())->address());
+    }
+
+    public function testAddressOnAnUnknownSystemIsReadFromNetstat(): void
+    {
+        $this->useSystem('Haiku');
+        $this->useCommandOutput(self::NETSTAT_LINE);
+
+        $this->assertSame('fedcba987654', (new SystemNic())->address());
+        $this->assertSame(['netstat -ie 2>&1'], $this->commands);
+    }
+
     public function testAddressUsesRandomNicIfAddressNotFound(): void
     {
         $netstat = <<<'NETSTAT'
@@ -416,64 +702,45 @@ class SystemNicTest extends TestCase
                       RX bytes:0 (0.0 B)  TX bytes:0 (0.0 B)
             NETSTAT;
 
-        $os = $this->mockery(Os::class, [
-            'getOsFamily' => 'Unknown',
-        ]);
+        $this->useSystem('SunOS');
+        $this->useCommandOutput($netstat);
 
-        $os->expects('run')->with('netstat -ie')->andReturn($netstat);
+        $nic = new SystemNic();
 
-        $nic = new SystemNic(os: $os);
-        $address = $nic->address();
-        $firstOctet = substr($address, 0, 2);
-
-        $this->assertSame(12, strlen($address));
-
-        // Assert the multicast bit is set, since this is a random MAC address.
-        $this->assertSame(1, hexdec($firstOctet) & 0x01);
+        // The multicast bit is set, since this is a random MAC address.
+        $this->assertSame(self::RANDOM_ADDRESS, $nic->address());
 
         // Called again returns the same MAC address.
-        $this->assertSame($address, $nic->address());
+        $this->assertSame(self::RANDOM_ADDRESS, $nic->address());
+        $this->assertSame(['netstat -ie 2>&1'], $this->commands);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testAddressUsesRandomNicIfAddressNotFoundWithCache(): void
     {
-        $netstat = <<<'NETSTAT'
-            Kernel Interface table
-            docker0   Link encap:Ethernet  HWaddr 00:00:00:00:00:00
-                      inet addr:172.17.0.1  Bcast:0.0.0.0  Mask:255.255.0.0
-                      UP BROADCAST MULTICAST  MTU:1500  Metric:1
-                      RX packets:0 errors:0 dropped:0 overruns:0 frame:0
-                      TX packets:0 errors:0 dropped:0 overruns:0 carrier:0
-                      collisions:0 txqueuelen:0
-                      RX bytes:0 (0.0 B)  TX bytes:0 (0.0 B)
-            NETSTAT;
-
-        $os = $this->mockery(Os::class, [
-            'getOsFamily' => 'Unknown',
-        ]);
-
-        $os->expects('run')->with('netstat -ie')->andReturn($netstat);
+        $this->useSystem('SunOS');
+        $this->useCommandOutput('docker0   Link encap:Ethernet  HWaddr 00:00:00:00:00:00');
 
         $cache = $this->mockery(CacheInterface::class);
         $cache->expects('get')->with('__ramsey_id_34f20f6f')->andReturn('');
-        $cache
-            ->expects('set')
-            ->with('__ramsey_id_34f20f6f', Mockery::pattern('/^[0-9a-f]{12}$/i'))
-            ->andReturnTrue();
+        $cache->expects('set')->with('__ramsey_id_34f20f6f', self::RANDOM_ADDRESS)->andReturnTrue();
 
-        $nic = new SystemNic($cache, $os);
-        $address = $nic->address();
-        $firstOctet = substr($address, 0, 2);
+        $nic = new SystemNic($cache);
 
-        $this->assertSame(12, strlen($address));
-
-        // Assert the multicast bit is set, since this is a random MAC address.
-        $this->assertSame(1, hexdec($firstOctet) & 0x01);
+        $this->assertSame(self::RANDOM_ADDRESS, $nic->address());
 
         // Called again returns the same MAC address.
-        $this->assertSame($address, $nic->address());
+        $this->assertSame(self::RANDOM_ADDRESS, $nic->address());
+    }
+
+    #[TestWith([null])]
+    #[TestWith([false])]
+    public function testAddressUsesRandomNicWhenTheCommandReturnsNoOutput(?false $output): void
+    {
+        $this->useSystem('Darwin');
+        $this->useCommandOutput($output);
+
+        $this->assertSame(self::RANDOM_ADDRESS, (new SystemNic())->address());
+        $this->assertSame(['ifconfig 2>&1'], $this->commands);
     }
 
     public function testAddressThrowsExceptionFromCache(): void
@@ -486,102 +753,159 @@ class SystemNicTest extends TestCase
 
         $nic = new SystemNic($cache);
 
-        $this->expectException(MacAddressNotFound::class);
-        $this->expectExceptionMessage('Unable to retrieve MAC address from cache');
-
-        $nic->address();
+        try {
+            $nic->address();
+            $this->fail('Expected ' . MacAddressNotFound::class);
+        } catch (MacAddressNotFound $caught) {
+            $this->assertSame('Unable to retrieve MAC address from cache', $caught->getMessage());
+            $this->assertSame($exception, $caught->getPrevious());
+        }
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testAddressUsesRandomNicIfAFunctionIsNotAvailable(): void
     {
-        $os = $this->mockery(Os::class, [
-            'getOsFamily' => 'Linux',
-        ]);
+        $this->useSystem('Linux');
+        ReplacedFunctions::remove('glob');
+        ReplacedFunctions::remove('shell_exec');
 
-        $os->expects('glob')->with('/sys/class/net/*/address')->andThrow(new MissingFunction());
-        $os->expects('run')->with('netstat -ie')->andThrow(new MissingFunction());
+        $nic = new SystemNic();
 
-        $nic = new SystemNic(os: $os);
-        $address = $nic->address();
-
-        $this->assertSame(12, strlen($address));
-        $this->assertSame(1, hexdec(substr($address, 1, 1)) & 1);
+        $this->assertSame(self::RANDOM_ADDRESS, $nic->address());
 
         // Called again returns the same MAC address.
-        $this->assertSame($address, $nic->address());
+        $this->assertSame(self::RANDOM_ADDRESS, $nic->address());
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
+    #[TestWith(['Darwin'])]
+    #[TestWith(['FreeBSD'])]
+    #[TestWith(['SunOS'])]
+    public function testAddressUsesRandomNicIfShellExecIsNotAvailable(string $system): void
+    {
+        $this->useSystem($system);
+        ReplacedFunctions::remove('shell_exec');
+
+        $this->assertSame(self::RANDOM_ADDRESS, (new SystemNic())->address());
+    }
+
     public function testAddressOnLinuxFallsBackToNetstatIfAFunctionIsNotAvailable(): void
     {
-        $os = $this->mockery(Os::class, [
-            'getOsFamily' => 'Linux',
-        ]);
+        $this->useSystem('Linux');
+        ReplacedFunctions::remove('glob');
+        $this->useCommandOutput(self::NETSTAT_LINE);
 
-        $os->expects('glob')->with('/sys/class/net/*/address')->andThrow(new MissingFunction());
-        $os->expects('run')
-            ->with('netstat -ie')
-            ->andReturn("enp3s0    Link encap:Ethernet  HWaddr fe:dc:ba:98:76:54\n");
-
-        $nic = new SystemNic(os: $os);
-
-        $this->assertSame('fedcba987654', $nic->address());
+        $this->assertSame('fedcba987654', (new SystemNic())->address());
+        $this->assertSame(['netstat -ie 2>&1'], $this->commands);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testAddressOnLinuxFallsBackToNetstatIfIsReadableIsNotAvailable(): void
     {
-        $os = $this->mockery(Os::class, [
-            'getOsFamily' => 'Linux',
-        ]);
+        $this->useSystem('Linux');
+        $this->useSysfs(['/sys/class/net/foo/address' => 'fe:dc:ba:98:76:54']);
+        ReplacedFunctions::remove('is_readable');
+        $this->useCommandOutput("enp3s0    Link encap:Ethernet  HWaddr 08:00:27:d0:60:a0\n");
 
-        $os->expects('glob')->with('/sys/class/net/*/address')->andReturn(['/sys/class/net/foo/address']);
-        $os->expects('isReadable')->with('/sys/class/net/foo/address')->andThrow(new MissingFunction());
-        $os->expects('run')
-            ->with('netstat -ie')
-            ->andReturn("enp3s0    Link encap:Ethernet  HWaddr fe:dc:ba:98:76:54\n");
-
-        $nic = new SystemNic(os: $os);
-
-        $this->assertSame('fedcba987654', $nic->address());
+        $this->assertSame('080027d060a0', (new SystemNic())->address());
+        $this->assertSame([], $this->readCalls);
+        $this->assertSame(['netstat -ie 2>&1'], $this->commands);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testAddressOnLinuxFallsBackToNetstatIfFileGetContentsIsNotAvailable(): void
     {
-        $os = $this->mockery(Os::class, [
-            'getOsFamily' => 'Linux',
-        ]);
+        $this->useSystem('Linux');
+        $this->useSysfs(['/sys/class/net/foo/address' => 'fe:dc:ba:98:76:54']);
+        ReplacedFunctions::remove('file_get_contents');
+        $this->useCommandOutput("enp3s0    Link encap:Ethernet  HWaddr 08:00:27:d0:60:a0\n");
 
-        $os->expects('glob')->with('/sys/class/net/*/address')->andReturn(['/sys/class/net/foo/address']);
-        $os->expects('isReadable')->with('/sys/class/net/foo/address')->andReturnTrue();
-        $os->expects('fileGetContents')->with('/sys/class/net/foo/address')->andThrow(new MissingFunction());
-        $os->expects('run')
-            ->with('netstat -ie')
-            ->andReturn("enp3s0    Link encap:Ethernet  HWaddr fe:dc:ba:98:76:54\n");
-
-        $nic = new SystemNic(os: $os);
-
-        $this->assertSame('fedcba987654', $nic->address());
+        $this->assertSame('080027d060a0', (new SystemNic())->address());
+        $this->assertSame(['/sys/class/net/foo/address'], $this->readableCalls);
+        $this->assertSame(['netstat -ie 2>&1'], $this->commands);
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function testAddressOnLinuxTrimsWhitespaceFromTheAddressFile(): void
     {
-        $os = $this->mockery(Os::class, [
-            'getOsFamily' => 'Linux',
-        ]);
+        $this->useSystem('Linux');
+        $this->useSysfs(['/sys/class/net/foo/address' => " fe:dc:ba:98:76:54\n"]);
 
-        $os->expects('glob')->with('/sys/class/net/*/address')->andReturn(['/sys/class/net/foo/address']);
-        $os->expects('isReadable')->with('/sys/class/net/foo/address')->andReturnTrue();
-        $os->expects('fileGetContents')->with('/sys/class/net/foo/address')->andReturn(" fe:dc:ba:98:76:54\n");
+        $this->assertSame('fedcba987654', (new SystemNic())->address());
+    }
 
-        $this->assertSame('fedcba987654', (new SystemNic(os: $os))->address());
+    #[TestWith(['Linux', 'file_get_contents', '020000000003', '020000000001'])]
+    #[TestWith(['Linux', 'glob', '020000000003', '020000000001'])]
+    #[TestWith(['Linux', 'is_readable', '020000000003', '020000000001'])]
+    #[TestWith(['Windows NT', 'net_get_interfaces', '020000000003', '020000000002'])]
+    #[TestWith(['Darwin', 'shell_exec', self::RANDOM_ADDRESS, '020000000003'])]
+    public function testEachFunctionIsLookedForOnceForEachObject(
+        string $system,
+        string $function,
+        string $withoutTheFunction,
+        string $withTheFunction,
+    ): void {
+        $this->useSystem($system);
+        ReplacedFunctions::remove($function);
+
+        $nic = new SystemNic();
+
+        // The function is there again, but the object was made without it.
+        // Each place an address is read from has an address of its own.
+        $this->useSysfs(['/sys/class/net/foo/address' => '02:00:00:00:00:01']);
+        ReplacedFunctions::returns('net_get_interfaces', ['Ethernet' => ['mac' => '02-00-00-00-00-02']]);
+        $this->useCommandOutput('ether 02:00:00:00:00:03');
+
+        $this->assertSame($withoutTheFunction, $nic->address());
+
+        $this->clearStoredAddresses();
+
+        $this->assertSame($withTheFunction, (new SystemNic())->address());
+    }
+
+    /**
+     * Makes php_uname() return the name for the operating system
+     */
+    private function useSystem(string $name): void
+    {
+        ReplacedFunctions::returns('php_uname', $name);
+    }
+
+    /**
+     * Makes shell_exec() return the output for every command, and records
+     * each command it receives
+     */
+    private function useCommandOutput(string | false | null $output): void
+    {
+        ReplacedFunctions::replace('shell_exec', function (string $command) use ($output): string | false | null {
+            $this->commands[] = $command;
+
+            return $output;
+        });
+    }
+
+    /**
+     * Makes glob() return the paths, in the order given, and records what
+     * glob(), is_readable(), and file_get_contents() receive
+     *
+     * @param array<string, string | false | null> $files The contents of each
+     *     path, false for a file that is readable but that
+     *     file_get_contents() fails to read, or null for a file that is not
+     *     readable
+     */
+    private function useSysfs(array $files): void
+    {
+        ReplacedFunctions::replace('glob', function (string $pattern, int $flags) use ($files): array {
+            $this->globCalls[] = [$pattern, $flags];
+
+            return array_keys($files);
+        });
+
+        ReplacedFunctions::replace('is_readable', function (string $filename) use ($files): bool {
+            $this->readableCalls[] = $filename;
+
+            return ($files[$filename] ?? null) !== null;
+        });
+
+        ReplacedFunctions::replace('file_get_contents', function (string $filename) use ($files): string | false {
+            $this->readCalls[] = $filename;
+
+            return $files[$filename] ?? false;
+        });
     }
 }

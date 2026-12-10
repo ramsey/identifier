@@ -30,6 +30,7 @@
         <exclude-pattern>src/Internal/GeneratesMonotonicBytes.php</exclude-pattern>
         <exclude-pattern>src/Internal/OperatingSystem.php</exclude-pattern>
         <exclude-pattern>src/Service/Nic/RandomNic.php</exclude-pattern>
+        <exclude-pattern>src/Service/Nic/SystemNic.php</exclude-pattern>
         <exclude-pattern>src/Uuid/Internal/GeneratesGregorianBytes.php</exclude-pattern>
         <exclude-pattern>src/Uuid/MicrosoftGuidFactory.php</exclude-pattern>
         <exclude-pattern>src/Uuid/UuidV2Factory.php</exclude-pattern>

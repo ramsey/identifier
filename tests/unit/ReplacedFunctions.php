@@ -29,12 +29,17 @@ final class ReplacedFunctions
      * of this package
      */
     public const array NAMES = [
+        'file_get_contents',
         'function_exists',
         'getmypid',
+        'glob',
+        'is_readable',
         'microtime',
+        'net_get_interfaces',
         'php_uname',
         'random_bytes',
         'random_int',
+        'shell_exec',
     ];
 
     /**
