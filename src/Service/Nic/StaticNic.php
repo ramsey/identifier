@@ -29,15 +29,13 @@ use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Uuid\Internal\Mask;
 
-use function bin2hex;
 use function dechex;
-use function hex2bin;
+use function hexdec;
 use function is_int;
-use function pack;
 use function sprintf;
 use function strlen;
 use function strspn;
-use function unpack;
+use function strtolower;
 
 /**
  * A NIC that provides a pre-determined MAC address and sets the multicast bit,
@@ -88,7 +86,7 @@ final readonly class StaticNic implements Nic
         }
 
         /** @var non-empty-string */
-        return sprintf('%012s', dechex($address | 0x010000000000));
+        return sprintf('%012x', $address | 0x010000000000);
     }
 
     /**
@@ -105,10 +103,17 @@ final readonly class StaticNic implements Nic
             throw new InvalidArgument(self::ADDRESS_ERROR_MESSAGE);
         }
 
-        /** @var int[] $parts */
-        $parts = unpack('n3', (string) hex2bin(sprintf('%012s', $address)));
+        if ($length < 12) {
+            $address = sprintf('%012s', $address);
+        }
+
+        $address = strtolower($address);
+
+        // The multicast bit is the lowest bit of the first byte, which is the
+        // lowest bit of the second hexadecimal digit.
+        $address[1] = dechex(hexdec($address[1]) | 1);
 
         /** @var non-empty-string */
-        return bin2hex(pack('n3', $parts[1] | 0x0100, $parts[2], $parts[3]));
+        return $address;
     }
 }
