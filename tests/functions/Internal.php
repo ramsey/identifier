@@ -38,3 +38,9 @@ function random_bytes(int $length): string
     /** @var non-empty-string */
     return ReplacedFunctions::call('random_bytes', $length);
 }
+
+function php_uname(string $mode = 'a'): string
+{
+    /** @var string */
+    return ReplacedFunctions::call('php_uname', $mode);
+}

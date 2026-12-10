@@ -32,6 +32,7 @@ final class ReplacedFunctions
         'function_exists',
         'getmypid',
         'microtime',
+        'php_uname',
         'random_bytes',
         'random_int',
     ];
