@@ -49,6 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - `Ramsey\Identifier\Uuid\MicrosoftGuid::getLocalDomain()` throws `Ramsey\Identifier\Exception\NotConvertible` for a version 2 GUID whose local domain value is not a `Ramsey\Identifier\Uuid\DceDomain` case.
 - On Solaris and illumos, `Ramsey\Identifier\Service\Nic\SystemNic` finds the hardware address with `dladm show-phys`.
 - On FreeBSD, OpenBSD, NetBSD, and DragonFly, `Ramsey\Identifier\Service\Nic\SystemNic` finds the hardware address with `netstat -in`.
+- On AIX, `Ramsey\Identifier\Service\Nic\SystemNic` finds the hardware address with `netstat -in`.
 
 ## [0.2.0] - 2026-11-24
 

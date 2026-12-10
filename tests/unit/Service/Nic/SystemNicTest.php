@@ -816,6 +816,73 @@ class SystemNicTest extends TestCase
         $this->assertSame(['/usr/sbin/dladm show-phys -m -p -o address 2>&1'], $this->commands);
     }
 
+    public function testAddressOnAixIsReadFromNetstat(): void
+    {
+        $netstat = <<<'NETSTAT'
+            Name   Mtu   Network     Address                 Ipkts     Ierrs        Opkts     Oerrs  Coll
+            lo0    16896 link#1                                7914711     0          7914711     0     0
+            lo0    16896 127         127.0.0.1                 7914711     0          7914711     0     0
+            lo0    16896 ::1%1                                 7914711     0          7914711     0     0
+            en0    1500  link#2      8.0.27.d0.60.a0         150380086     0          2871076     0     0
+            en0    1500  192.0.2     192.0.2.3               150380086     0          2871076     0     0
+            en1    1500  link#3      8.0.27.d0.60.a1         664493645     0         53490378     0     0
+            en1    1500  198.51.100  198.51.100.96           664493645     0         53490378     0     0
+            NETSTAT;
+
+        $this->useSystem('AIX');
+        $this->useCommandOutput($netstat);
+
+        $this->assertSame('080027d060a0', (new SystemNic())->address());
+        $this->assertSame(['netstat -in 2>&1'], $this->commands);
+    }
+
+    #[TestWith(['en0 1500 link#2 8.0.27.b8.42.c6 1 0 1 0 0', '080027b842c6'])]
+    #[TestWith(['en0 1500 link#2 08.00.27.B8.42.C6 1 0 1 0 0', '080027B842C6'])]
+    #[TestWith(['en0 1500 link#2 a.B.c.D.e.F 1 0 1 0 0', '0a0B0c0D0e0F'])]
+    #[TestWith(['en0 1500 link#2 0.0.0.0.0.1 1 0 1 0 0', '000000000001'])]
+    #[TestWith(['en0 1500 LINK#12 8.0.27.b8.42.c6 1 0 1 0 0', '080027b842c6'])]
+    #[TestWith(["en0\t1500\tlink#2\t8.0.27.b8.42.c6\t1\t0\t1\t0\t0", '080027b842c6'])]
+    #[TestWith(['link#2 8.0.27.b8.42.c6', '080027b842c6'])]
+    #[TestWith(["en0 1500 link#2 0.0.0.0.0.0 1 0\nen1 1500 link#3 8.0.27.b8.42.c6 1 0\n", '080027b842c6'])]
+    #[TestWith(["en0 1500 link#2 00.00.00.00.00.00 1 0\nen1 1500 link#3 8.0.27.b8.42.c6 1 0\n", '080027b842c6'])]
+    #[TestWith(["en0 1500 link#2 8.0.27.b8.42.c6 1 0\nen1 1500 link#3 52.54.0.10.0.6 1 0\n", '080027b842c6'])]
+    #[TestWith(["en0 1500 192.0.2 1.2.3.4.5.6 1 0\nen0 1500 link#2 8.0.27.b8.42.c6 1 0\n", '080027b842c6'])]
+    public function testAddressOnAixHasTwoDigitsForEachPartOfTheFirstAddress(string $output, string $expected): void
+    {
+        $this->useSystem('AIX');
+        $this->useCommandOutput($output);
+
+        $this->assertSame($expected, (new SystemNic())->address());
+    }
+
+    #[TestWith(["netstat: Not a recognized flag: e\n"])]
+    #[TestWith(['en0 1500 link#2 8.0.27.b8.42 1 0 1 0 0'])]
+    #[TestWith(['en0 1500 link#2 8.0.27.b8.42.c6.1 1 0 1 0 0'])]
+    #[TestWith(['en0 1500 link#2 008.0.27.b8.42.c6 1 0 1 0 0'])]
+    #[TestWith(['en0 1500 link#2 8.0.27.b8.42.0c6 1 0 1 0 0'])]
+    #[TestWith(['en0 1500 link#2 8.0.27.g8.42.c6 1 0 1 0 0'])]
+    #[TestWith(['en0 1500 link#2 8.0..b8.42.c6 1 0 1 0 0'])]
+    #[TestWith(['en0 1500 link#2 8.0.27.b8.42.c6: 1 0 1 0 0'])]
+    #[TestWith(['en0 1500 link#2 08:00:27:b8:42:c6 1 0 1 0 0'])]
+    #[TestWith(['en0 1500 192.0.2 1.2.3.4.5.6 1 0 1 0 0'])]
+    #[TestWith(['en0 1500 uplink#2 8.0.27.b8.42.c6 1 0 1 0 0'])]
+    #[TestWith(['en0 1500 link# 8.0.27.b8.42.c6 1 0 1 0 0'])]
+    #[TestWith(['en0 1500 link#2x 8.0.27.b8.42.c6 1 0 1 0 0'])]
+    #[TestWith(['en0 1500 link#2 1500 8.0.27.b8.42.c6 1 0 1 0 0'])]
+    #[TestWith(["lo0 16896 link#1\n8.0.27.b8.42.c6 1 0 1 0 0"])]
+    #[TestWith(['en0 1500 link#2 0.0.0.0.0.0 1 0 1 0 0'])]
+    #[TestWith([''])]
+    #[TestWith([null])]
+    #[TestWith([false])]
+    public function testAddressOnAixUsesRandomNicIfNetstatPrintsNoAddress(string | false | null $output): void
+    {
+        $this->useSystem('AIX');
+        $this->useCommandOutput($output);
+
+        $this->assertSame(self::RANDOM_ADDRESS, (new SystemNic())->address());
+        $this->assertSame(['netstat -in 2>&1'], $this->commands);
+    }
+
     public function testAddressUsesRandomNicIfAddressNotFound(): void
     {
         $netstat = <<<'NETSTAT'
@@ -903,6 +970,7 @@ class SystemNicTest extends TestCase
         $this->assertSame(self::RANDOM_ADDRESS, $nic->address());
     }
 
+    #[TestWith(['AIX'])]
     #[TestWith(['Darwin'])]
     #[TestWith(['FreeBSD'])]
     #[TestWith(['SunOS'])]

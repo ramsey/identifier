@@ -67,6 +67,16 @@ final class SystemNic implements Nic
         '/(?<![0-9a-f:-])[0-9a-f]{2}([:-])[0-9a-f]{2}(?:\1[0-9a-f]{2}){4}(?![0-9a-f:-])/i';
 
     /**
+     * Pattern to match the address of a link in netstat output on AIX
+     *
+     * AIX joins the pairs with periods and leaves out the first digit of a
+     * pair when that digit is zero, as in 8.0.27.b8.42.c6. The address
+     * follows the number of the link, such as link#2, on the same line.
+     */
+    private const string AIX_NETSTAT_PATTERN =
+        '/(?<!\S)link#\d+[ \t]+([0-9a-f]{1,2}(?:\.[0-9a-f]{1,2}){5})(?!\S)/i';
+
+    /**
      * Pattern to match a line of dladm output that is an address
      *
      * dladm leaves out the first digit of a pair when that digit is zero, as
@@ -171,7 +181,11 @@ final class SystemNic implements Nic
 
         if ($address === '') {
             try {
-                $address = OperatingSystem::family() === 'Solaris' ? $this->getDladm() : $this->getIfconfig();
+                $address = match (OperatingSystem::family()) {
+                    'AIX' => $this->getNetstatOnAix(),
+                    'Solaris' => $this->getDladm(),
+                    default => $this->getIfconfig(),
+                };
             } catch (MissingFunction) {
                 $address = '';
             }
@@ -197,8 +211,35 @@ final class SystemNic implements Nic
         $dladm = $this->run('/usr/sbin/dladm show-phys -m -p -o address');
         preg_match_all(self::DLADM_PATTERN, $dladm, $matches, PREG_PATTERN_ORDER);
 
-        foreach ($matches[0] as $address) {
-            $address = vsprintf('%02s:%02s:%02s:%02s:%02s:%02s', explode(':', $address));
+        return $this->firstWithTwoDigitsInEachPair($matches[0], ':');
+    }
+
+    /**
+     * Returns the MAC address from the first link on AIX via netstat, with
+     * two digits in each pair
+     *
+     * @throws MissingFunction
+     */
+    private function getNetstatOnAix(): string
+    {
+        $netstat = $this->run('netstat -in');
+        preg_match_all(self::AIX_NETSTAT_PATTERN, $netstat, $matches, PREG_PATTERN_ORDER);
+
+        return $this->firstWithTwoDigitsInEachPair($matches[1], '.');
+    }
+
+    /**
+     * Returns the first address that is not all zeros, with two digits in
+     * each pair and colons between the pairs
+     *
+     * @param list<string> $addresses Addresses of six pairs, any of which may
+     *     leave out its first digit when that digit is zero
+     * @param non-empty-string $separator The character between the pairs
+     */
+    private function firstWithTwoDigitsInEachPair(array $addresses, string $separator): string
+    {
+        foreach ($addresses as $address) {
+            $address = vsprintf('%02s:%02s:%02s:%02s:%02s:%02s', explode($separator, $address));
 
             if ($address !== '00:00:00:00:00:00') {
                 return $address;
