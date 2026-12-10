@@ -8,6 +8,7 @@ use Exception;
 use LogicException;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\Before;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Psr\SimpleCache\CacheException;
 use Psr\SimpleCache\CacheInterface;
@@ -543,7 +544,82 @@ class SystemNicTest extends TestCase
 
         // Called again returns the same MAC address.
         $this->assertSame('080027d060a0', $nic->address());
-        $this->assertSame(['netstat -i -f link 2>&1'], $this->commands);
+        $this->assertSame(['netstat -in 2>&1'], $this->commands);
+    }
+
+    #[DataProvider('bsdListingProvider')]
+    public function testAddressOnBsdIsFoundInTheListingOfEachSystem(string $system, string $netstat): void
+    {
+        $this->useSystem($system);
+        $this->useCommandOutput($netstat);
+
+        $this->assertSame('080027d060a0', (new SystemNic())->address());
+        $this->assertSame(['netstat -in 2>&1'], $this->commands);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function bsdListingProvider(): iterable
+    {
+        yield 'FreeBSD' => [
+            'FreeBSD',
+            <<<'NETSTAT'
+                Name     Mtu Network          Address                            Ipkts Ierrs Idrop    Opkts Oerrs  Coll
+                vtnet0  1500 <Link#1>         08:00:27:d0:60:a0                 727051     0     0     5636     0     0
+                vtnet0     - fe80::%vtnet0/64 fe80::a00:27ff:fed0:60a0%vtnet0        6     -     -        4     -     -
+                vtnet0     - 2001:db8::/64    2001:db8::a00:27ff:fed0:60a0           0     -     -        0     -     -
+                vtnet0     - 192.0.2.0/24     192.0.2.4                          12227     -     -    25886     -     -
+                lo0    16384 <Link#2>         lo0                                    0     0     0        0     0     0
+                lo0        - ::1/128          ::1                                    0     -     -        0     -     -
+                lo0        - fe80::%lo0/64    fe80::1%lo0                            0     -     -        0     -     -
+                lo0        - 127.0.0.0/8      127.0.0.1                              0     -     -        0     -     -
+                NETSTAT,
+        ];
+
+        yield 'OpenBSD' => [
+            'OpenBSD',
+            <<<'NETSTAT'
+                Name    Mtu   Network     Address              Ipkts Ifail    Opkts Ofail Colls
+                lo0     32768 <Link>                               0     0        0     0     0
+                lo0     32768 ::1/128     ::1                      0     0        0     0     0
+                lo0     32768 fe80::%lo0/ fe80::1%lo0              0     0        0     0     0
+                lo0     32768 127/8       127.0.0.1                0     0        0     0     0
+                vio0    1500  <Link>      08:00:27:d0:60:a0   178891     0    31387     0     0
+                vio0    1500  192.0.2/24  192.0.2.5           178891     0    31387     0     0
+                enc0*   0     <Link>                               0     0        0     0     0
+                pflog0  33136 <Link>                               0     0        0     0     0
+                NETSTAT,
+        ];
+
+        yield 'NetBSD' => [
+            'NetBSD',
+            <<<'NETSTAT'
+                Name  Mtu   Network       Address              Ipkts Ierrs    Opkts Oerrs Colls
+                vioif 1500  <Link>        08:00:27:d0:60:a0 383286552   255 14166098     0     0
+                vioif 1500  fe80::/64     fe80::a00:27ff:fe 383286552   255 14166098     0     0
+                vioif 1500  192.0.2/24    192.0.2.28        383286552   255 14166098     0     0
+                vioif 1500  2001:db8:e00  2001:db8:e002:2e  383286552   255 14166098     0     0
+                lo0   33624 <Link>                           3287854     0  3287854     0     0
+                lo0   33624 127/8         127.0.0.1          3287854     0  3287854     0     0
+                lo0   33624 ::1/128       ::1                3287854     0  3287854     0     0
+                lo0   33624 fe80::/64     fe80::1            3287854     0  3287854     0     0
+                NETSTAT,
+        ];
+
+        yield 'DragonFly' => [
+            'DragonFly',
+            <<<'NETSTAT'
+                Name    Mtu   Network       Address            Ipkts Ierrs    Opkts Oerrs  Coll
+                vtnet0  1500  <Link#1>    08:00:27:d0:60:a0        0     0        0     0     0
+                vtnet0  1500  fe80:1::a00 fe80:1::a00:27ff:f       0     -        4     -     -
+                vtnet0  1500  192.0.2/24    192.0.2.7          40872     -    14076     -     -
+                lo0     16384 <Link#2>                             0     0        0     0     0
+                lo0     16384 127           127.0.0.1              0     -        0     -     -
+                lo0     16384 ::1/128     ::1                      0     -        0     -     -
+                lo0     16384 fe80:2::1/6 fe80:2::1                0     -        0     -     -
+                NETSTAT,
+        ];
     }
 
     public function testAddressOnLinux(): void

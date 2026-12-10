@@ -219,7 +219,7 @@ final class SystemNic implements Nic
         $command = match (OperatingSystem::family()) {
             'Windows' => 'ipconfig /all',
             'Darwin' => 'ifconfig',
-            'BSD' => 'netstat -i -f link',
+            'BSD' => 'netstat -in',
             default => 'netstat -ie',
         };
 
