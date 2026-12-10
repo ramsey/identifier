@@ -756,13 +756,15 @@ class SystemNicTest extends TestCase
         $this->assertSame('080027b842c6', (new SystemNic())->address());
     }
 
-    public function testAddressOnAnUnknownSystemIsReadFromNetstat(): void
+    #[TestWith(['Haiku'])]
+    #[TestWith(['GNU'])]
+    public function testAddressOnAnUnknownSystemUsesRandomNicAndRunsNoCommand(string $system): void
     {
-        $this->useSystem('Haiku');
+        $this->useSystem($system);
         $this->useCommandOutput(self::NETSTAT_LINE);
 
-        $this->assertSame('fedcba987654', (new SystemNic())->address());
-        $this->assertSame(['netstat -ie 2>&1'], $this->commands);
+        $this->assertSame(self::RANDOM_ADDRESS, (new SystemNic())->address());
+        $this->assertSame([], $this->commands);
     }
 
     public function testAddressOnSolarisIsReadFromDladm(): void
@@ -896,7 +898,8 @@ class SystemNicTest extends TestCase
                       RX bytes:0 (0.0 B)  TX bytes:0 (0.0 B)
             NETSTAT;
 
-        $this->useSystem('Haiku');
+        $this->useSystem('Linux');
+        $this->useSysfs([]);
         $this->useCommandOutput($netstat);
 
         $nic = new SystemNic();
@@ -974,6 +977,7 @@ class SystemNicTest extends TestCase
     #[TestWith(['Darwin'])]
     #[TestWith(['FreeBSD'])]
     #[TestWith(['SunOS'])]
+    #[TestWith(['Haiku'])]
     public function testAddressUsesRandomNicIfShellExecIsNotAvailable(string $system): void
     {
         $this->useSystem($system);

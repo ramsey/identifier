@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - `create()` on `Ramsey\Identifier\Uuid\UuidV1Factory`, `UuidV2Factory`, and `UuidV6Factory` throws `Ramsey\Identifier\Exception\TimeSourceFailure` when the system's time is before 1582-10-15 00:00:00 UTC, is 5236-03-31 21:21:00 UTC or later, or is not a time at all.
 - `create()` on `Ramsey\Identifier\Uuid\UuidV7Factory` and `Ramsey\Identifier\Ulid\UlidFactory` throws `Ramsey\Identifier\Exception\TimeSourceFailure` when the system's time is after 10889-08-02 05:31:50.655 UTC, when it is before 1970-01-01 00:00:00.000 UTC and no earlier identifier set a time to continue from, when it is not a time at all, and when the timestamp would have to move past the last millisecond.
 - On Windows, `Ramsey\Identifier\Service\Nic\SystemNic` finds the hardware address with `net_get_interfaces()` and runs `ipconfig /all` only when that finds none. On a machine with several network adapters, the node may differ from the one found with `ipconfig`.
+- On a system other than Linux, Windows, macOS, FreeBSD, OpenBSD, NetBSD, DragonFly, Solaris, illumos, and AIX, `Ramsey\Identifier\Service\Nic\SystemNic` runs no command and uses a random address.
 - `Ramsey\Identifier\Service\Dce\SystemDce` reads the user and group with `posix_geteuid()` and `posix_getegid()` when the `posix` extension is loaded, and runs `id` only when it is not.
 
 ### Removed

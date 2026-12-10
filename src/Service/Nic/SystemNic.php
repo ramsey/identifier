@@ -49,8 +49,9 @@ use const PREG_PATTERN_ORDER;
  * of netstat when sysfs has none. On Windows, it is read with PHP's
  * net_get_interfaces() function, and from the output of ipconfig when that
  * function finds none. On Solaris and illumos, it is read from the output of
- * dladm. On every other system, it is read from the output of ifconfig or
- * netstat. When no address is found, a {@see RandomNic} generates one.
+ * dladm. On macOS, it is read from the output of ifconfig, and on FreeBSD,
+ * OpenBSD, NetBSD, DragonFly, and AIX from the output of netstat. On any other
+ * system, and when no address is found, a {@see RandomNic} generates one.
  */
 final class SystemNic implements Nic
 {
@@ -251,7 +252,8 @@ final class SystemNic implements Nic
 
     /**
      * Returns the MAC address from the first system interface via ifconfig,
-     * ipconfig, or netstat
+     * ipconfig, or netstat, or an empty string on a system for which this
+     * class has no command
      *
      * @throws MissingFunction
      */
@@ -261,8 +263,13 @@ final class SystemNic implements Nic
             'Windows' => 'ipconfig /all',
             'Darwin' => 'ifconfig',
             'BSD' => 'netstat -in',
-            default => 'netstat -ie',
+            'Linux' => 'netstat -ie',
+            default => null,
         };
+
+        if ($command === null) {
+            return '';
+        }
 
         $ifconfig = $this->run($command);
         preg_match_all(self::IFCONFIG_PATTERN, $ifconfig, $matches, PREG_PATTERN_ORDER);
