@@ -21,3 +21,20 @@ function random_bytes(int $length): string
     /** @var non-empty-string */
     return ReplacedFunctions::call('random_bytes', $length);
 }
+
+function function_exists(string $function): bool
+{
+    return ReplacedFunctions::exists($function);
+}
+
+function microtime(bool $asFloat = false): float
+{
+    /** @var float */
+    return ReplacedFunctions::call('microtime', $asFloat);
+}
+
+function random_int(int $min, int $max): int
+{
+    /** @var int */
+    return ReplacedFunctions::call('random_int', $min, $max);
+}

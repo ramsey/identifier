@@ -25,13 +25,12 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Uuid;
 
+use DateTimeImmutable;
 use DateTimeInterface;
 use Override;
-use Psr\Clock\ClockInterface as Clock;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Service\Clock\ClockSequence;
-use Ramsey\Identifier\Service\Clock\RandomClockSequence;
-use Ramsey\Identifier\Service\Clock\SystemClock;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Service\Dce\Dce;
 use Ramsey\Identifier\Service\Dce\DceIdentifierNotFound;
 use Ramsey\Identifier\Service\Dce\SystemDce;
@@ -42,10 +41,10 @@ use Ramsey\Identifier\TimeBasedUuidFactory;
 use Ramsey\Identifier\Uuid\Internal\Binary;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 use Ramsey\Identifier\Uuid\Internal\Time;
+use Random\RandomException;
 
 use function pack;
 use function strlen;
-use function substr;
 
 /**
  * A factory for creating version 2, DCE Security UUIDs
@@ -54,22 +53,19 @@ final class UuidV2Factory implements TimeBasedUuidFactory
 {
     use StandardFactory;
 
+    private readonly bool $hasMicrotime;
+
     /**
-     * @param Clock $clock A clock used to provide a date-time instance;
-     *     defaults to {@see SystemClock}
      * @param Dce $dce A service that provides local identifiers when creating
      *     version 2 UUIDs; defaults to {@see SystemDce}
      * @param Nic $nic A NIC that provides the system MAC address value;
      *     defaults to {@see RandomNic}
-     * @param ClockSequence $sequence A sequence that provides a clock sequence
-     *     value to prevent collisions; defaults to {@see RandomClockSequence}
      */
     public function __construct(
-        private readonly Clock $clock = new SystemClock(),
         private readonly Dce $dce = new SystemDce(),
         private readonly Nic $nic = new RandomNic(),
-        private readonly ClockSequence $sequence = new RandomClockSequence(),
     ) {
+        $this->hasMicrotime = function_exists('microtime');
     }
 
     /**
@@ -95,6 +91,8 @@ final class UuidV2Factory implements TimeBasedUuidFactory
      *
      * @throws DceIdentifierNotFound
      * @throws InvalidArgument
+     * @throws RandomSourceFailure
+     * @throws TimeSourceFailure
      */
     #[Override]
     public function create(
@@ -124,24 +122,33 @@ final class UuidV2Factory implements TimeBasedUuidFactory
 
         $nodeBytes = Binary::getNodeBytes($node);
 
-        $dateTime = $dateTime ?? $this->clock->now();
+        if ($dateTime === null) {
+            $intervals = Time::getIntervalsForSeconds(
+                $this->hasMicrotime ? microtime(true) : (float) (new DateTimeImmutable())->format('U.u'),
+            );
+        } else {
+            $intervals = Time::getIntervalsSinceGregorianEpoch($dateTime);
+        }
 
-        // Use modular arithmetic to roll over the sequence value at mod 0x40
-        // (64).
-        $clockSequence = ($clockSequence ?? $this->sequence->next($node, $dateTime)) % 0x40;
+        if ($clockSequence === null) {
+            try {
+                $clockSequence = random_int(0, 0x3f);
+            } catch (RandomException $exception) {
+                throw new RandomSourceFailure('Unable to get a random number from the system', previous: $exception);
+            }
+        }
 
-        $timeBytes = Time::getTimeBytesForGregorianEpoch($dateTime);
-
-        $bytes = pack('N', $localIdentifier)
-            . substr($timeBytes, 2, 2)
-            . substr($timeBytes, 0, 2)
-            . pack('n', $clockSequence)[1]
-            . pack('n', $localDomain->value)[1]
-            . $nodeBytes;
-
-        $bytes = Binary::applyVersionAndVariant($bytes, Version::DceSecurity);
-
-        return new UuidV2($bytes);
+        // The layout is that of version 1, with the local identifier in place
+        // of the last 32 bits of the timestamp and the local domain in place of
+        // the last eight bits of the clock sequence.
+        return new UuidV2(pack(
+            'NnnCC',
+            $localIdentifier,
+            $intervals >> 32 & 0xffff,
+            $intervals >> 48 | 0x2000,
+            $clockSequence & 0x3f | 0x80,
+            $localDomain->value,
+        ) . $nodeBytes);
     }
 
     /**
@@ -160,6 +167,7 @@ final class UuidV2Factory implements TimeBasedUuidFactory
     /**
      * @throws DceIdentifierNotFound
      * @throws InvalidArgument
+     * @throws RandomSourceFailure
      */
     #[Override]
     public function createFromDateTime(DateTimeInterface $dateTime): UuidV2

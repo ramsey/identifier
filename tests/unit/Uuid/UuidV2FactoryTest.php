@@ -5,22 +5,28 @@ declare(strict_types=1);
 namespace Ramsey\Test\Identifier\Uuid;
 
 use DateTimeImmutable;
+use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Service\Clock\FrozenClock;
-use Ramsey\Identifier\Service\Clock\FrozenClockSequence;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Service\Dce\StaticDce;
 use Ramsey\Identifier\Service\Nic\Nic;
 use Ramsey\Identifier\Service\Nic\StaticNic;
 use Ramsey\Identifier\Uuid\DceDomain;
 use Ramsey\Identifier\Uuid\UuidV2;
 use Ramsey\Identifier\Uuid\UuidV2Factory;
+use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
+use Random\RandomException;
 
+use function array_shift;
 use function hexdec;
 use function sprintf;
 use function substr;
+
+use const NAN;
 
 class UuidV2FactoryTest extends TestCase
 {
@@ -33,16 +39,151 @@ class UuidV2FactoryTest extends TestCase
 
     public function testCreateWithFactoryDeterministicValues(): void
     {
-        $factory = new UuidV2Factory(
-            new FrozenClock(new DateTimeImmutable('1582-10-15 00:00:00')),
-            new StaticDce(501),
-            new StaticNic(0),
-            new FrozenClockSequence(0),
-        );
+        ReplacedFunctions::returns('microtime', -12219292800.0);
+        ReplacedFunctions::returns('random_int', 0);
+
+        $factory = new UuidV2Factory(new StaticDce(501), new StaticNic(0));
 
         $uuid = $factory->create();
 
         $this->assertSame('000001f5-0000-2000-8000-010000000000', $uuid->toString());
+    }
+
+    public function testCreateForTheSystemTimeDrawsAClockSequenceForEachUuid(): void
+    {
+        $calls = [];
+        $clockSequences = [0x2a, 0x15];
+
+        ReplacedFunctions::returns('microtime', 1700000000.123456);
+        ReplacedFunctions::replace(
+            'random_int',
+            static function (int $min, int $max) use (&$calls, &$clockSequences): int {
+                $calls[] = [$min, $max];
+
+                return (int) array_shift($clockSequences);
+            },
+        );
+
+        $factory = new UuidV2Factory(new StaticDce(501, 20, 7), new StaticNic('3c1239b4f540'));
+
+        // The factory keeps no timestamp, so the same time gives the same
+        // time fields.
+        $this->assertSame('000001f5-833b-21ee-aa00-3d1239b4f540', $factory->create()->toString());
+        $this->assertSame('00000014-833b-21ee-9501-3d1239b4f540', $factory->create(DceDomain::Group)->toString());
+        $this->assertSame([[0, 0x3f], [0, 0x3f]], $calls);
+    }
+
+    public function testCreateWithAClockSequenceDrawsNoNumber(): void
+    {
+        ReplacedFunctions::returns('microtime', 1700000000.0);
+        ReplacedFunctions::replace('random_int', static fn (): never => throw new LogicException('Unexpected call'));
+
+        $factory = new UuidV2Factory(new StaticDce(501), new StaticNic('3c1239b4f540'));
+
+        $this->assertSame('000001f5-833b-21ee-bf00-3d1239b4f540', $factory->create(clockSequence: 0x3f)->toString());
+    }
+
+    #[TestWith([0, '80'])]
+    #[TestWith([0x3f, 'bf'])]
+    #[TestWith([0x40, '80'])]
+    #[TestWith([0x41, '81'])]
+    #[TestWith([0xff, 'bf'])]
+    #[TestWith([0x101, '81'])]
+    #[TestWith([-1, 'bf'])]
+    #[TestWith([-65, 'bf'])]
+    public function testCreateUsesTheLastSixBitsOfAClockSequence(int $clockSequence, string $expected): void
+    {
+        $uuid = $this->factory->create(localIdentifier: 1, clockSequence: $clockSequence);
+
+        $this->assertSame($expected, substr($uuid->toString(), 19, 2));
+    }
+
+    public function testCreateRoundsTheSystemTimeToTheNearestMicrosecond(): void
+    {
+        // The time is half a microsecond before the microsecond at which
+        // the middle bits of the timestamp change.
+        ReplacedFunctions::returns('microtime', 396.7729665);
+
+        $uuid = $this->factory->create(localIdentifier: 1);
+
+        $this->assertSame('00000001-1dd3-21b2', substr($uuid->toString(), 0, 18));
+    }
+
+    public function testCreateWithoutMicrotime(): void
+    {
+        ReplacedFunctions::remove('microtime');
+
+        $factory = new UuidV2Factory(new StaticDce(501));
+
+        $before = new DateTimeImmutable();
+        $uuid = $factory->create();
+        $after = new DateTimeImmutable();
+
+        // A version 2 UUID has the first 28 bits of the timestamp, which
+        // change every 7 minutes and 9.4967296 seconds.
+        $this->assertGreaterThanOrEqual((int) $before->format('U') - 430, $uuid->getDateTime()->getTimestamp());
+        $this->assertLessThanOrEqual((int) $after->format('U'), $uuid->getDateTime()->getTimestamp());
+    }
+
+    public function testFactoryAsksOnceWhetherMicrotimeExists(): void
+    {
+        ReplacedFunctions::remove('microtime');
+
+        $factory = new UuidV2Factory(new StaticDce(501));
+
+        // The factory was made when the function did not exist, so it does
+        // not call it.
+        ReplacedFunctions::replace('microtime', static fn (): never => throw new LogicException('Unexpected call'));
+
+        $this->assertSame('000001f5', substr($factory->create()->toString(), 0, 8));
+    }
+
+    #[TestWith([-12219292800.000001, '-12219292800.000002'])]
+    #[TestWith([103072857660.0, '103072857660.0'])]
+    #[TestWith([NAN, 'NAN'])]
+    public function testCreateThrowsWhenTheSystemTimeIsOutsideTheRange(float $microtime, string $received): void
+    {
+        ReplacedFunctions::returns('microtime', $microtime);
+
+        $this->expectException(TimeSourceFailure::class);
+        $this->expectExceptionMessage(
+            'The system must return the current time as a count of seconds from 1582-10-15 00:00:00 UTC '
+            . 'to 5236-03-31 21:21:00 UTC; received ' . $received,
+        );
+
+        $this->factory->create(localIdentifier: 1);
+    }
+
+    public function testCreateForTheFirstSecondOfTheRange(): void
+    {
+        ReplacedFunctions::returns('microtime', -12219292800.0);
+
+        $uuid = $this->factory->create(localIdentifier: 1);
+
+        $this->assertSame('00000001-0000-2000', substr($uuid->toString(), 0, 18));
+    }
+
+    public function testCreateForTheLastSecondOfTheRange(): void
+    {
+        ReplacedFunctions::returns('microtime', 103072857659.0);
+
+        $uuid = $this->factory->create(localIdentifier: 1);
+
+        $this->assertSame('00000001-ffff-2fff', substr($uuid->toString(), 0, 18));
+    }
+
+    public function testCreateThrowsWhenTheRandomSourceFails(): void
+    {
+        $failure = new RandomException('No random number');
+        ReplacedFunctions::throws('random_int', $failure);
+
+        try {
+            $this->factory->create(localIdentifier: 1, node: 1);
+            $this->fail('The factory created a UUID without a random number');
+        } catch (RandomSourceFailure $exception) {
+            $this->assertSame('Unable to get a random number from the system', $exception->getMessage());
+            $this->assertSame($failure, $exception->getPrevious());
+        }
     }
 
     public function testCreateWithLocalDomain(): void
