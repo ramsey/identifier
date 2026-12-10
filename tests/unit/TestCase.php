@@ -12,6 +12,7 @@ use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\TestCase as PHPUnitTestCase;
 use Ramsey\Identifier\Internal\MonotonicState;
+use Ramsey\Identifier\Uuid\Internal\GregorianState;
 use ReflectionClass;
 
 use function restore_error_handler;
@@ -40,6 +41,7 @@ abstract class TestCase extends PHPUnitTestCase
     protected function resetSharedState(): void
     {
         (new ReflectionClass(MonotonicState::class))->setStaticPropertyValue('shared', null);
+        (new ReflectionClass(GregorianState::class))->setStaticPropertyValue('shared', null);
     }
 
     /**

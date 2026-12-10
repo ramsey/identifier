@@ -1,0 +1,547 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Ramsey\Test\Identifier\Uuid\Internal;
+
+use DateTimeImmutable;
+use LogicException;
+use PHPUnit\Framework\Attributes\TestWith;
+use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Ramsey\Identifier\Exception\TimeSourceFailure;
+use Ramsey\Identifier\Service\Nic\Nic;
+use Ramsey\Identifier\Service\Nic\StaticNic;
+use Ramsey\Identifier\Uuid\Internal\GregorianState;
+use Ramsey\Identifier\Uuid\UuidV1Factory;
+use Ramsey\Identifier\Uuid\UuidV6Factory;
+use Ramsey\Test\Identifier\ReplacedFunctions;
+use Ramsey\Test\Identifier\TestCase;
+use Random\RandomException;
+
+use function array_shift;
+use function hexdec;
+use function substr;
+
+use const INF;
+use const NAN;
+
+/**
+ * Tests the trait through the version 1 and version 6 UUID factories
+ */
+class GeneratesGregorianBytesTest extends TestCase
+{
+    private const string NODE = '3d1239b4f540';
+
+    private int $getmypidCalls = 0;
+
+    /**
+     * The arguments of each call to random_int()
+     *
+     * @var list<array{int, int}>
+     */
+    private array $randomIntCalls = [];
+
+    private UuidV1Factory $v1;
+    private UuidV6Factory $v6;
+
+    protected function setUp(): void
+    {
+        $this->getmypidCalls = 0;
+        $this->randomIntCalls = [];
+        $this->processIds(100);
+        $this->clockSequences(0x1234);
+        $this->v1 = new UuidV1Factory(new StaticNic(self::NODE));
+        $this->v6 = new UuidV6Factory(new StaticNic(self::NODE));
+    }
+
+    public function testVersion1ForTheSystemTime(): void
+    {
+        $this->times(1700000000.123456);
+
+        $this->assertSame('04c29680-833b-11ee-9234-3d1239b4f540', $this->v1->create()->toString());
+        $this->assertSame([[0, 0x3fff]], $this->randomIntCalls);
+    }
+
+    public function testVersion6ForTheSystemTime(): void
+    {
+        $this->times(1700000000.123456);
+
+        $this->assertSame('1ee833b0-4c29-6680-9234-3d1239b4f540', $this->v6->create()->toString());
+        $this->assertSame([[0, 0x3fff]], $this->randomIntCalls);
+    }
+
+    public function testSystemTimeRoundsToTheNearestMicrosecond(): void
+    {
+        $this->times(1700000000.1234567);
+
+        $this->assertSame('04c2968a-833b-11ee-9234-3d1239b4f540', $this->v1->create()->toString());
+    }
+
+    public function testSystemTimeWithoutMicrotime(): void
+    {
+        ReplacedFunctions::remove('microtime');
+
+        $factory = new UuidV1Factory();
+
+        $before = new DateTimeImmutable();
+        $uuid = $factory->create();
+        $after = new DateTimeImmutable();
+
+        $this->assertGreaterThanOrEqual($before->format('U.u'), $uuid->getDateTime()->format('U.u'));
+        $this->assertLessThanOrEqual($after->format('U.u'), $uuid->getDateTime()->format('U.u'));
+    }
+
+    public function testFactoryAsksOnceWhetherTheFunctionsExist(): void
+    {
+        ReplacedFunctions::remove('microtime');
+        ReplacedFunctions::remove('getmypid');
+
+        $factory = new UuidV1Factory(new StaticNic(self::NODE));
+
+        // The factory was made when the functions did not exist, so it does
+        // not call them.
+        ReplacedFunctions::replace('microtime', static fn (): never => throw new LogicException('Unexpected call'));
+        ReplacedFunctions::replace('getmypid', static fn (): never => throw new LogicException('Unexpected call'));
+
+        $this->assertSame('9234-3d1239b4f540', substr($factory->create()->toString(), 19));
+    }
+
+    public function testTimestampsIncreaseWhenTheSystemTimeStandsStill(): void
+    {
+        $this->times(1700000000.0);
+
+        $this->assertSame('04afc000-833b-11ee-9234-3d1239b4f540', $this->v1->create()->toString());
+        $this->assertSame('04afc001-833b-11ee-9234-3d1239b4f540', $this->v1->create()->toString());
+        $this->assertSame('04afc002-833b-11ee-9234-3d1239b4f540', $this->v1->create()->toString());
+    }
+
+    public function testTimestampsIncreaseWhenTheSystemTimeMovesBackward(): void
+    {
+        $this->times(1700000000.0, 1699999999.0, 1600000000.0, -5.0, 1700000000.0000001);
+
+        $this->assertSame('1ee833b0-4afc-6000-9234-3d1239b4f540', $this->v6->create()->toString());
+        $this->assertSame('1ee833b0-4afc-6001-9234-3d1239b4f540', $this->v6->create()->toString());
+        $this->assertSame('1ee833b0-4afc-6002-9234-3d1239b4f540', $this->v6->create()->toString());
+        $this->assertSame('1ee833b0-4afc-6003-9234-3d1239b4f540', $this->v6->create()->toString());
+        $this->assertSame('1ee833b0-4afc-6004-9234-3d1239b4f540', $this->v6->create()->toString());
+    }
+
+    public function testTimestampUsesTheSystemTimeOnceItIsLater(): void
+    {
+        $this->times(1700000000.0, 1700000000.0, 1700000000.123456);
+
+        $this->v1->create();
+        $this->v1->create();
+
+        $this->assertSame('04c29680-833b-11ee-9234-3d1239b4f540', $this->v1->create()->toString());
+    }
+
+    public function testATimeOneIntervalAfterTheLastTimestampIsUsedAsItIs(): void
+    {
+        $this->times(1700000000.0, 1700000000.000001);
+
+        // The first UUID leaves the last timestamp at nine intervals after
+        // its time, one before the time of the next call.
+        $this->v1->create();
+        GregorianState::shared()->lastIntervals += 9;
+
+        $this->assertSame('04afc00a-833b-11ee-9234-3d1239b4f540', $this->v1->create()->toString());
+    }
+
+    public function testFactoriesShareOneTimestampAndOneClockSequence(): void
+    {
+        $this->times(1700000000.0);
+        $this->clockSequences(0x1234, 0x0abc);
+
+        $otherV1 = new UuidV1Factory(new StaticNic(self::NODE));
+
+        $this->assertSame('04afc000-833b-11ee-9234-3d1239b4f540', $this->v1->create()->toString());
+        $this->assertSame('1ee833b0-4afc-6001-9234-3d1239b4f540', $this->v6->create()->toString());
+        $this->assertSame('04afc002-833b-11ee-9234-3d1239b4f540', $otherV1->create()->toString());
+        $this->assertCount(1, $this->randomIntCalls);
+    }
+
+    public function testAClockSequenceFromTheCallerIsUsedWithoutDrawingOne(): void
+    {
+        $this->times(1700000000.0);
+
+        $this->assertSame('04afc000-833b-11ee-b321-3d1239b4f540', $this->v1->create(clockSequence: 0x3321)->toString());
+        $this->assertSame([], $this->randomIntCalls);
+
+        // The next UUID draws the clock sequence, and the caller's is not
+        // kept.
+        $this->assertSame('04afc001-833b-11ee-9234-3d1239b4f540', $this->v1->create()->toString());
+        $this->assertCount(1, $this->randomIntCalls);
+    }
+
+    #[TestWith([0, '8000'])]
+    #[TestWith([0x3fff, 'bfff'])]
+    #[TestWith([0x4000, '8000'])]
+    #[TestWith([0x4001, '8001'])]
+    #[TestWith([0xffff, 'bfff'])]
+    #[TestWith([0x10001, '8001'])]
+    #[TestWith([-1, 'bfff'])]
+    #[TestWith([-16385, 'bfff'])]
+    public function testTheLast14BitsOfAClockSequenceFromTheCallerAreUsed(int $clockSequence, string $expected): void
+    {
+        $this->times(1700000000.0);
+
+        $v1 = $this->v1->create(clockSequence: $clockSequence);
+        $v6 = $this->v6->create(clockSequence: $clockSequence, dateTime: new DateTimeImmutable('@1700000000'));
+
+        $this->assertSame($expected, substr($v1->toString(), 19, 4));
+        $this->assertSame($expected, substr($v6->toString(), 19, 4));
+    }
+
+    public function testADateTimeIsUsedAsItIsWithAClockSequenceDrawnForTheCall(): void
+    {
+        $this->times(1700000000.0);
+        $this->clockSequences(0x1234, 0x0001, 0x0002);
+
+        $dateTime = new DateTimeImmutable('@1700000000.123456');
+
+        $this->assertSame('04afc000-833b-11ee-9234-3d1239b4f540', $this->v1->create()->toString());
+        $this->assertSame('04c29680-833b-11ee-8001-3d1239b4f540', $this->v1->create(dateTime: $dateTime)->toString());
+        $this->assertSame('1ee833b0-4c29-6680-8002-3d1239b4f540', $this->v6->create(dateTime: $dateTime)->toString());
+        $this->assertSame([[0, 0x3fff], [0, 0x3fff], [0, 0x3fff]], $this->randomIntCalls);
+
+        // The date-time changed neither the shared timestamp nor the shared
+        // clock sequence.
+        $this->assertSame('04afc001-833b-11ee-9234-3d1239b4f540', $this->v1->create()->toString());
+        $this->assertCount(3, $this->randomIntCalls);
+    }
+
+    public function testADateTimeBeforeAnySystemTimeLeavesTheSharedStateAlone(): void
+    {
+        $this->v1->create(dateTime: new DateTimeImmutable('@1700000000'));
+
+        $this->assertEquals(new GregorianState(), GregorianState::shared());
+        $this->assertSame(0, $this->getmypidCalls);
+    }
+
+    public function testADateTimeWithAClockSequenceDrawsNoNumber(): void
+    {
+        $uuid = $this->v1->create(clockSequence: 0x3321, dateTime: new DateTimeImmutable('@1700000000'));
+
+        $this->assertSame('04afc000-833b-11ee-b321-3d1239b4f540', $uuid->toString());
+        $this->assertSame([], $this->randomIntCalls);
+    }
+
+    public function testProcessIdentifierIsReadOnceWhileTheTimeStaysWithin10Microseconds(): void
+    {
+        $this->times(1700000000.000100, 1700000000.000110, 1700000000.000100, 1700000000.000090, 1700000000.000100);
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->v1->create();
+        }
+
+        $this->assertSame(1, $this->getmypidCalls);
+    }
+
+    public function testProcessIdentifierIsMeasuredFromTheTimeLastReadAndNotFromTheLastTimestamp(): void
+    {
+        // The second time is far before the first, so the last timestamp
+        // stays near the first time while the third time is measured from the
+        // second.
+        $this->times(1700000000.000100, 1600000000.000100, 1600000000.000105);
+
+        $this->v1->create();
+        $this->v1->create();
+        $this->v1->create();
+
+        $this->assertSame(2, $this->getmypidCalls);
+    }
+
+    #[TestWith([1700000000.000111])]
+    #[TestWith([1700000000.000089])]
+    public function testProcessIdentifierIsReadWhenTheTimeMovesMoreThan10Microseconds(float $second): void
+    {
+        $this->times(1700000000.000100, $second);
+
+        $this->v1->create();
+        $this->v6->create();
+
+        $this->assertSame(2, $this->getmypidCalls);
+    }
+
+    public function testAnotherProcessDrawsItsOwnClockSequence(): void
+    {
+        $this->times(1700000000.0, 1700000000.000005, 1700000000.000020, 1700000000.000020);
+        $this->processIds(100, 200);
+        $this->clockSequences(0x1234, 0x0abc);
+
+        $this->assertSame('9234', substr($this->v1->create()->toString(), 19, 4));
+
+        // The fork is not noticed within 10 microseconds.
+        $this->assertSame('9234', substr($this->v1->create()->toString(), 19, 4));
+        $this->assertSame(1, $this->getmypidCalls);
+
+        $this->assertSame('8abc', substr($this->v1->create()->toString(), 19, 4));
+        $this->assertSame('8abc', substr($this->v6->create()->toString(), 19, 4));
+        $this->assertSame(2, $this->getmypidCalls);
+        $this->assertCount(2, $this->randomIntCalls);
+        $this->assertSame(200, GregorianState::shared()->processId);
+    }
+
+    public function testTheSameProcessKeepsItsClockSequence(): void
+    {
+        $this->times(1700000000.0, 1700000001.0);
+        $this->clockSequences(0x1234, 0x0abc);
+
+        $this->assertSame('9234', substr($this->v1->create()->toString(), 19, 4));
+        $this->assertSame('9234', substr($this->v1->create()->toString(), 19, 4));
+        $this->assertSame(2, $this->getmypidCalls);
+    }
+
+    public function testAProcessIdentifierThatCannotBeReadKeepsTheClockSequence(): void
+    {
+        $this->times(1700000000.0, 1700000001.0);
+        $this->clockSequences(0x1234, 0x0abc);
+        ReplacedFunctions::replace('getmypid', static fn (): bool => false);
+
+        $this->assertSame('9234', substr($this->v1->create()->toString(), 19, 4));
+        $this->assertSame('9234', substr($this->v1->create()->toString(), 19, 4));
+        $this->assertFalse(GregorianState::shared()->processId);
+    }
+
+    public function testProcessIdentifierIsNotReadWhenGetmypidIsMissing(): void
+    {
+        $this->times(1700000000.0, 1700000001.0);
+        ReplacedFunctions::remove('getmypid');
+
+        $factory = new UuidV1Factory(new StaticNic(self::NODE));
+
+        ReplacedFunctions::replace('getmypid', static fn (): never => throw new LogicException('Unexpected call'));
+
+        $this->assertSame('04afc000-833b-11ee-9234-3d1239b4f540', $factory->create()->toString());
+        $this->assertSame('05485680-833b-11ee-9234-3d1239b4f540', $factory->create()->toString());
+        $this->assertNull(GregorianState::shared()->processId);
+    }
+
+    #[TestWith([-12219292800.0, '00000000-0000-1000'])]
+    #[TestWith([103072857659.0, 'fefeef80-ffff-1fff'])]
+    public function testSystemTimeAtTheLimitsOfTheRange(float $microtime, string $expected): void
+    {
+        $this->times($microtime);
+
+        $this->assertSame($expected, substr($this->v1->create()->toString(), 0, 18));
+    }
+
+    #[TestWith([-12219292800.000001, '-12219292800.000002'])]
+    #[TestWith([103072857660.0, '103072857660.0'])]
+    #[TestWith([NAN, 'NAN'])]
+    #[TestWith([INF, 'INF'])]
+    #[TestWith([-INF, '-INF'])]
+    public function testThrowsWhenTheSystemTimeIsOutsideTheRange(float $microtime, string $received): void
+    {
+        $this->times(1700000000.0, $microtime);
+
+        // The check is made on every call.
+        $this->v6->create();
+
+        $this->expectException(TimeSourceFailure::class);
+        $this->expectExceptionMessage(
+            'The system must return the current time as a count of seconds from 1582-10-15 00:00:00 UTC '
+            . 'to 5236-03-31 21:21:00 UTC; received ' . $received,
+        );
+
+        $this->v6->create();
+    }
+
+    public function testTimestampMayReachItsLargestValue(): void
+    {
+        $this->times(1700000000.0);
+        GregorianState::shared()->lastIntervals = 0x0ffffffffffffffe;
+
+        $this->assertSame('ffffffff-ffff-1fff-9234-3d1239b4f540', $this->v1->create()->toString());
+    }
+
+    public function testThrowsWhenTheTimestampWouldMovePastItsLargestValue(): void
+    {
+        $this->times(1700000000.0);
+        GregorianState::shared()->lastIntervals = 0x0fffffffffffffff;
+
+        try {
+            $this->v1->create();
+            $this->fail('The factory moved the timestamp past its largest value');
+        } catch (TimeSourceFailure $exception) {
+            $this->assertSame(
+                'The timestamp cannot move past 5236-03-31 21:21:00.684697 UTC',
+                $exception->getMessage(),
+            );
+        }
+
+        $this->assertSame(0x0fffffffffffffff, GregorianState::shared()->lastIntervals);
+    }
+
+    public function testThrowsWhenTheRandomSourceFailsForTheSystemTime(): void
+    {
+        $failure = new RandomException('No random number');
+
+        $this->times(1700000000.0);
+        ReplacedFunctions::throws('random_int', $failure);
+
+        try {
+            $this->v1->create();
+            $this->fail('The factory created a UUID without a random number');
+        } catch (RandomSourceFailure $exception) {
+            $this->assertSame('Unable to get a random number from the system', $exception->getMessage());
+            $this->assertSame($failure, $exception->getPrevious());
+        }
+
+        // No clock sequence was stored, so the next UUID draws one.
+        $this->assertNull(GregorianState::shared()->clockSequence);
+        $this->clockSequences(0x1234);
+        $this->assertSame('9234', substr($this->v1->create()->toString(), 19, 4));
+    }
+
+    public function testThrowsWhenTheRandomSourceFailsForADateTime(): void
+    {
+        $failure = new RandomException('No random number');
+        ReplacedFunctions::throws('random_int', $failure);
+
+        try {
+            $this->v6->create(dateTime: new DateTimeImmutable('@1700000000'));
+            $this->fail('The factory created a UUID without a random number');
+        } catch (RandomSourceFailure $exception) {
+            $this->assertSame('Unable to get a random number from the system', $exception->getMessage());
+            $this->assertSame($failure, $exception->getPrevious());
+        }
+    }
+
+    public function testNodeBytesFollowTheNodeOfEachCall(): void
+    {
+        $this->times(1700000000.0);
+
+        $this->assertSame('3d1239b4f540', $this->v1->create()->getNode());
+        $this->assertSame('0102030405ff', $this->v1->create(node: '0102030405ff')->getNode());
+        $this->assertSame('0102030405ff', $this->v1->create(node: 0x0102030405ff)->getNode());
+        $this->assertSame('0300000000aa', $this->v1->create(node: new StaticNic('0200000000aa'))->getNode());
+        $this->assertSame('3d1239b4f540', $this->v1->create()->getNode());
+        $this->assertSame('3d1239b4f540', $this->v1->create()->getNode());
+    }
+
+    public function testTheFactoryNicIsAskedForItsAddressForEachUuid(): void
+    {
+        $this->times(1700000000.0);
+
+        $nic = $this->mockery(Nic::class);
+        $nic->expects('address')->times(3)->andReturn('0102030405ff', '0102030405ff', 'aabbccddeeff');
+
+        $factory = new UuidV6Factory($nic);
+
+        $this->assertSame('0102030405ff', $factory->create()->getNode());
+        $this->assertSame('0102030405ff', $factory->create()->getNode());
+        $this->assertSame('aabbccddeeff', $factory->create()->getNode());
+    }
+
+    #[TestWith([''])]
+    #[TestWith(['0102030405ff0'])]
+    #[TestWith(['not hexadecim'])]
+    public function testARefusedNodeIsRefusedOnTheFirstCallAndUsesNoTimestamp(string $address): void
+    {
+        $this->times(1700000000.0);
+
+        $nic = $this->mockery(Nic::class);
+        $nic->expects('address')->twice()->andReturn($address, '0102030405ff');
+
+        $factory = new UuidV1Factory($nic);
+
+        try {
+            $factory->create();
+            $this->fail('The factory accepted the address');
+        } catch (InvalidArgument) {
+            $this->assertEquals(new GregorianState(), GregorianState::shared());
+        }
+
+        $this->assertSame('04afc000-833b-11ee-9234-0102030405ff', $factory->create()->toString());
+    }
+
+    public function testARefusedNodeIsRefusedAfterAnAcceptedOne(): void
+    {
+        $this->times(1700000000.0);
+
+        $nic = $this->mockery(Nic::class);
+        $nic->expects('address')->times(3)->andReturn('0102030405ff', '', '0102030405ff');
+
+        $factory = new UuidV1Factory($nic);
+        $factory->create();
+
+        try {
+            $factory->create();
+            $this->fail('The factory accepted the address');
+        } catch (InvalidArgument) {
+            $this->assertSame('04afc001-833b-11ee-9234-0102030405ff', $factory->create()->toString());
+        }
+    }
+
+    public function testTheDefaultNicReturnsARandomAddressWithTheMulticastBit(): void
+    {
+        $uuid = (new UuidV1Factory())->create();
+
+        $this->assertSame(1, hexdec($uuid->getNode()[1]) & 1);
+    }
+
+    public function testSharedStateIsOneObject(): void
+    {
+        $this->assertSame(GregorianState::shared(), GregorianState::shared());
+    }
+
+    public function testTimestampsForTheRealSystemTimeIncrease(): void
+    {
+        ReplacedFunctions::reset();
+
+        $previous = $this->v6->create();
+
+        for ($i = 0; $i < 10000; $i++) {
+            $uuid = $this->v6->create();
+            $this->assertSame(1, $uuid->compareTo($previous));
+            $previous = $uuid;
+        }
+    }
+
+    /**
+     * Makes random_int() return each clock sequence in turn, and then the last
+     * one again, and records the arguments of each call
+     */
+    private function clockSequences(int $clockSequence, int ...$later): void
+    {
+        ReplacedFunctions::replace('random_int', function (int $min, int $max) use (&$clockSequence, &$later): int {
+            $this->randomIntCalls[] = [$min, $max];
+            $current = $clockSequence;
+
+            if ($later !== []) {
+                $clockSequence = array_shift($later);
+            }
+
+            return $current;
+        });
+    }
+
+    /**
+     * Makes getmypid() return each identifier in turn, and then the last one
+     * again, and counts its calls
+     */
+    private function processIds(int $processId, int ...$later): void
+    {
+        ReplacedFunctions::replace('getmypid', function () use (&$processId, &$later): int {
+            $this->getmypidCalls++;
+            $current = $processId;
+
+            if ($later !== []) {
+                $processId = array_shift($later);
+            }
+
+            return $current;
+        });
+    }
+
+    /**
+     * Makes microtime() return each time in turn, and then the last one again
+     */
+    private function times(float $time, float ...$later): void
+    {
+        ReplacedFunctions::returns('microtime', $time, ...$later);
+    }
+}

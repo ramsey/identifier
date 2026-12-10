@@ -8,13 +8,11 @@ use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Service\Clock\ClockSequence;
-use Ramsey\Identifier\Service\Clock\FrozenClock;
-use Ramsey\Identifier\Service\Clock\FrozenClockSequence;
 use Ramsey\Identifier\Service\Nic\Nic;
 use Ramsey\Identifier\Service\Nic\StaticNic;
 use Ramsey\Identifier\Uuid\UuidV6;
 use Ramsey\Identifier\Uuid\UuidV6Factory;
+use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
 
 use function sprintf;
@@ -31,15 +29,14 @@ class UuidV6FactoryTest extends TestCase
 
     public function testCreateWithFactoryDeterministicValues(): void
     {
-        $factory = new UuidV6Factory(
-            new FrozenClock(new DateTimeImmutable('1582-10-15 00:00:00')),
-            new StaticNic(0),
-            new FrozenClockSequence(0),
-        );
+        ReplacedFunctions::returns('microtime', -12219292800.0);
+        ReplacedFunctions::returns('random_int', 0x1234);
+
+        $factory = new UuidV6Factory(new StaticNic(0));
 
         $uuid = $factory->create();
 
-        $this->assertSame('00000000-0000-6000-8000-010000000000', $uuid->toString());
+        $this->assertSame('00000000-0000-6000-9234-010000000000', $uuid->toString());
     }
 
     public function testCreateWithClockSequence(): void
@@ -77,10 +74,9 @@ class UuidV6FactoryTest extends TestCase
         $factoryNic = $this->mockery(Nic::class);
         $factoryNic->expects('address')->never();
 
-        $sequence = $this->mockery(ClockSequence::class);
-        $sequence->expects('next')->with('3d1239b4f540', $dateTime)->andReturn(0x3321);
+        ReplacedFunctions::returns('random_int', 0x3321);
 
-        $factory = new UuidV6Factory(nic: $factoryNic, sequence: $sequence);
+        $factory = new UuidV6Factory(nic: $factoryNic);
         $uuid = $factory->create(node: new StaticNic('3c1239b4f540'), dateTime: $dateTime);
 
         $this->assertSame('1ed3cf7f-d24f-6600-b321-3d1239b4f540', $uuid->toString());

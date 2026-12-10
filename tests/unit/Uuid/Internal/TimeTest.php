@@ -10,6 +10,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\TimeBasedUuid;
 use Ramsey\Identifier\Uuid\Internal\Time;
 use Ramsey\Identifier\Uuid\UuidFactory;
@@ -22,6 +23,9 @@ use function sprintf;
 use function str_repeat;
 use function str_replace;
 use function unpack;
+
+use const INF;
+use const NAN;
 
 class TimeTest extends TestCase
 {
@@ -328,5 +332,39 @@ class TimeTest extends TestCase
         $this->assertSame($expectedTime, Time::getDateTimeForUuid($string)->format('Y-m-d H:i:s.u'));
         $this->assertSame($expectedTime, Time::getDateTimeForUuid($bytes)->format('Y-m-d H:i:s.u'));
         $this->assertSame('+00:00', Time::getDateTimeForUuid($bytes)->getTimezone()->getName());
+    }
+
+    #[TestWith([-12219292800.0, 0])]
+    #[TestWith([-12219292799.999998, 20])]
+    #[TestWith([-0.000001, 0x01b21dd213814000 - 10])]
+    #[TestWith([0.0, 0x01b21dd213814000])]
+    #[TestWith([0.0000004, 0x01b21dd213814000])]
+    #[TestWith([0.0000005, 0x01b21dd213814000 + 10])]
+    #[TestWith([1700000000.0, 139192928000000000])]
+    #[TestWith([1700000000.123456, 139192928001234560])]
+    #[TestWith([1700000000.1234562, 139192928001234560])]
+    #[TestWith([1700000000.1234567, 139192928001234570])]
+    #[TestWith([103072857659.0, 1152921504590000000])]
+    public function testGetIntervalsForSeconds(float $seconds, int $expected): void
+    {
+        $this->assertSame($expected, Time::getIntervalsForSeconds($seconds));
+    }
+
+    #[TestWith([-12219292800.000001, '-12219292800.000002'])]
+    #[TestWith([-12219292801.0, '-12219292801.0'])]
+    #[TestWith([103072857660.0, '103072857660.0'])]
+    #[TestWith([1.0e300, '1.0E+300'])]
+    #[TestWith([NAN, 'NAN'])]
+    #[TestWith([INF, 'INF'])]
+    #[TestWith([-INF, '-INF'])]
+    public function testGetIntervalsForSecondsThrowsForATimeOutsideTheRange(float $seconds, string $received): void
+    {
+        $this->expectException(TimeSourceFailure::class);
+        $this->expectExceptionMessage(
+            'The system must return the current time as a count of seconds from 1582-10-15 00:00:00 UTC '
+            . 'to 5236-03-31 21:21:00 UTC; received ' . $received,
+        );
+
+        Time::getIntervalsForSeconds($seconds);
     }
 }

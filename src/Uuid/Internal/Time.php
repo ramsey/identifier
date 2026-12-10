@@ -29,15 +29,18 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Internal\UnixTime;
 use Ramsey\Identifier\TimeBasedUuid;
 use Ramsey\Identifier\Uuid\Version;
 
+use function floor;
 use function intdiv;
 use function pack;
 use function sprintf;
 use function strlen;
 use function unpack;
+use function var_export;
 
 /**
  * A utility for getting time values from UUIDs
@@ -58,6 +61,18 @@ final class Time
      * Gregorian epoch
      */
     private const int MAX_GREGORIAN_TIME = 0x0fffffffffffffff;
+
+    /**
+     * The first second of the Gregorian epoch, as a count of seconds since the
+     * Unix Epoch
+     */
+    private const float FIRST_SECOND = -12_219_292_800.0;
+
+    /**
+     * The second in which the 60-bit timestamp reaches its greatest value, as
+     * a count of seconds since the Unix Epoch
+     */
+    private const float LAST_SECOND = 103_072_857_660.0;
 
     /**
      * The number of microseconds in one second
@@ -182,6 +197,32 @@ final class Time
         }
 
         return $intervals;
+    }
+
+    /**
+     * Returns a count of 100-nanosecond intervals since the Gregorian epoch
+     * for a count of seconds since the Unix Epoch, as microtime() returns it
+     *
+     * The seconds are rounded to the nearest microsecond.
+     *
+     * @throws TimeSourceFailure if the time is before 1582-10-15 00:00:00 UTC,
+     *     is 5236-03-31 21:21:00 UTC or later, or is not a time at all
+     */
+    public static function getIntervalsForSeconds(float $seconds): int
+    {
+        // A float that is not a number fails both comparisons.
+        if (!($seconds >= self::FIRST_SECOND && $seconds < self::LAST_SECOND)) {
+            throw new TimeSourceFailure(sprintf(
+                'The system must return the current time as a count of seconds from 1582-10-15 00:00:00 UTC '
+                . 'to 5236-03-31 21:21:00 UTC; received %s',
+                var_export($seconds, true),
+            ));
+        }
+
+        // On PHP 8.3, round() returns a number of 1e15 or more unchanged, so
+        // it cannot round a count of microseconds for a current time.
+        return (int) floor($seconds * self::MICROSECONDS + 0.5) * self::INTERVALS_PER_MICROSECOND
+            + self::GREGORIAN_OFFSET;
     }
 
     private static function exceedsMaximum(DateTimeInterface $dateTime): InvalidArgument

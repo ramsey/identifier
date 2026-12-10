@@ -27,46 +27,23 @@ namespace Ramsey\Identifier\Uuid;
 
 use DateTimeInterface;
 use Override;
-use Psr\Clock\ClockInterface as Clock;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Service\Clock\ClockSequence;
-use Ramsey\Identifier\Service\Clock\RandomClockSequence;
-use Ramsey\Identifier\Service\Clock\SystemClock;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Service\Nic\Nic;
-use Ramsey\Identifier\Service\Nic\RandomNic;
-use Ramsey\Identifier\Service\Nic\StaticNic;
 use Ramsey\Identifier\TimeBasedUuidFactory;
-use Ramsey\Identifier\Uuid\Internal\Binary;
+use Ramsey\Identifier\Uuid\Internal\GeneratesGregorianBytes;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
-use Ramsey\Identifier\Uuid\Internal\Time;
 
-use function bin2hex;
-use function hex2bin;
-use function pack;
 use function strlen;
-use function substr;
 
 /**
  * A factory for creating version 6, reordered Gregorian time UUIDs
  */
 final class UuidV6Factory implements TimeBasedUuidFactory
 {
+    use GeneratesGregorianBytes;
     use StandardFactory;
-
-    /**
-     * @param Clock $clock A clock used to provide a date-time instance;
-     *     defaults to {@see SystemClock}
-     * @param Nic $nic A NIC that provides the system MAC address value;
-     *     defaults to {@see RandomNic}
-     * @param ClockSequence $sequence A sequence that provides a clock sequence
-     *     value to prevent collisions; defaults to {@see RandomClockSequence}
-     */
-    public function __construct(
-        private readonly Clock $clock = new SystemClock(),
-        private readonly Nic $nic = new RandomNic(),
-        private readonly ClockSequence $sequence = new RandomClockSequence(),
-    ) {
-    }
 
     /**
      * @param Nic | int<0, 281474976710655> | non-empty-string | null $node The
@@ -80,6 +57,8 @@ final class UuidV6Factory implements TimeBasedUuidFactory
      *     creating the identifier
      *
      * @throws InvalidArgument
+     * @throws RandomSourceFailure
+     * @throws TimeSourceFailure
      */
     #[Override]
     public function create(
@@ -87,31 +66,7 @@ final class UuidV6Factory implements TimeBasedUuidFactory
         ?int $clockSequence = null,
         ?DateTimeInterface $dateTime = null,
     ): UuidV6 {
-        if ($node === null) {
-            $node = $this->nic->address();
-        } elseif ($node instanceof Nic) {
-            $node = $node->address();
-        } else {
-            $node = (new StaticNic($node))->address();
-        }
-
-        $nodeBytes = Binary::getNodeBytes($node);
-
-        $dateTime = $dateTime ?? $this->clock->now();
-
-        // Use modular arithmetic to roll over the sequence value at mod 0x4000
-        // (16384).
-        $clockSequence = ($clockSequence ?? $this->sequence->next($node, $dateTime)) % 0x4000;
-
-        $timeBytes = Time::getTimeBytesForGregorianEpoch($dateTime);
-        $timeHex = bin2hex($timeBytes);
-
-        /** @var non-empty-string $bytes */
-        $bytes = hex2bin(substr($timeHex, 1, 12) . '0' . substr($timeHex, -3))
-            . pack('n', $clockSequence)
-            . $nodeBytes;
-
-        return UuidV6::fromRawBytes($bytes);
+        return UuidV6::fromRawBytes($this->gregorianBytes($node, $clockSequence, $dateTime, true));
     }
 
     /**
@@ -129,6 +84,7 @@ final class UuidV6Factory implements TimeBasedUuidFactory
 
     /**
      * @throws InvalidArgument
+     * @throws RandomSourceFailure
      */
     #[Override]
     public function createFromDateTime(DateTimeInterface $dateTime): UuidV6
