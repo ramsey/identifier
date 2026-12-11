@@ -45,6 +45,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - **Breaking:** Remove `Ramsey\Identifier\Service\BytesGenerator\MonotonicBytesGenerator`. `UuidV7Factory` and `UlidFactory` generate their bytes themselves.
 - **Breaking:** Remove `Ramsey\Identifier\Service\Os\Os` and `Ramsey\Identifier\Service\Os\PhpOs`. `Ramsey\Identifier\Service\Nic\SystemNic` and `Ramsey\Identifier\Service\Dce\SystemDce` call PHP's functions themselves, and their constructors have no `$os` parameter.
 - **Breaking:** Remove the constant `Ramsey\Identifier\Snowflake\Epoch::ISO_EXTENDED_FORMAT`. Use `DateTimeInterface::RFC3339_EXTENDED`.
+- **Breaking:** Remove `Ramsey\Identifier\Service\Clock\SystemClock` and `FrozenClock`. The factories read the system's time themselves.
+- **Breaking:** Remove `Ramsey\Identifier\Service\Clock\ClockSequence`, `FrozenClockSequence`, `MonotonicClockSequence`, `RandomClockSequence`, `Rfc4122ClockSequence`, `GeneratorState`, `GeneratorStateCache`, `InvalidGeneratorState`, and `Precision`.
+- **Breaking:** Remove `Ramsey\Identifier\Service\Sequence\Sequence`, `FrozenSequence`, `MonotonicSequence`, `RandomSequence`, and `SequenceOverflow`.
+- **Breaking:** Remove `Ramsey\Identifier\Service\BytesGenerator\BytesGenerator`, `RandomBytesGenerator`, and `FixedBytesGenerator`.
+- **Breaking:** Remove `Ramsey\Identifier\Service\Hash\Hash`, `Md5Hash`, and `FixedHash`.
+- **Breaking:** Remove `Ramsey\Identifier\Service\Cache\InMemoryCache`, `CacheItem`, and `InvalidCacheArgument`. `Ramsey\Identifier\Service\Nic\SystemNic`, `RandomNic`, and `Ramsey\Identifier\Service\Dce\SystemDce` accept any PSR-16 cache.
 
 ### Fixed
 
