@@ -25,20 +25,17 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Snowflake;
 
-use DateTimeImmutable;
 use DateTimeInterface;
-use DateTimeZone;
 use Override;
-use Psr\Clock\ClockInterface as Clock;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Service\Clock\ClockSequence;
-use Ramsey\Identifier\Service\Clock\MonotonicClockSequence;
-use Ramsey\Identifier\Service\Clock\SystemClock;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Ramsey\Identifier\Exception\TimeSourceFailure;
+use Ramsey\Identifier\Snowflake\Internal\CountsSequences;
 use Ramsey\Identifier\Snowflake\Internal\StandardFactory;
+use Ramsey\Identifier\Snowflake\Internal\SystemTime;
 use Ramsey\Identifier\Snowflake\Internal\Time;
 use Ramsey\Identifier\SnowflakeFactory;
 
-use function max;
 use function sprintf;
 
 /**
@@ -50,8 +47,11 @@ use function sprintf;
  */
 final class TwitterSnowflakeFactory implements SnowflakeFactory
 {
+    use CountsSequences;
     use StandardFactory;
 
+    private const int MAX_SEQUENCE = 0x0fff;
+    private const int MAX_TIMESTAMP = 0x1ffffffffff;
     private const int TIMESTAMP_BIT_SHIFTS = 22;
 
     /**
@@ -60,56 +60,55 @@ final class TwitterSnowflakeFactory implements SnowflakeFactory
      */
     private readonly int $machineIdShifted;
 
-    /**
-     * The time given for the last Snowflake, in milliseconds from the epoch
-     */
-    private int $lastMilliseconds = 0;
-
-    /**
-     * The timestamp of the last Snowflake, in milliseconds from the epoch, or
-     * one more when that Snowflake had the largest sequence value
-     *
-     * The timestamp moves ahead of the time when the sequence value rolls
-     * over, so that the values are monotonically increasing. It stays there
-     * until the time passes it.
-     */
-    private int $timestamp = 0;
+    private readonly SystemTime $systemTime;
 
     /**
      * @param int<0, max> $machineId A machine identifier to use when creating
      *     Snowflakes; we take the modulo of this integer divided by 1024,
      *     giving it an effective range of 0-1023 (i.e., 10 bits)
-     * @param Clock $clock A clock used to provide a date-time instance;
-     *     defaults to {@see SystemClock}
-     * @param ClockSequence $sequence A clock sequence value to prevent
-     *     collisions; defaults to {@see MonotonicClockSequence}
      *
      * @throws InvalidArgument when the machine identifier is negative
      */
-    public function __construct(
-        private readonly int $machineId,
-        private readonly Clock $clock = new SystemClock(),
-        private readonly ClockSequence $sequence = new MonotonicClockSequence(),
-    ) {
-        if ($this->machineId < 0) {
+    public function __construct(int $machineId)
+    {
+        if ($machineId < 0) {
             throw new InvalidArgument(sprintf(
                 'The machine identifier must not be negative; received %d',
-                $this->machineId,
+                $machineId,
             ));
         }
 
         // Use modular arithmetic to roll over the machine ID value at mod
         // 0x0400 (1024).
-        $this->machineIdShifted = $this->machineId % 0x0400 << 12;
+        $this->machineIdShifted = $machineId % 0x0400 << 12;
+        $this->systemTime = new SystemTime();
     }
 
     /**
-     * @throws InvalidArgument
+     * @throws RandomSourceFailure if PHP cannot get a random number from the
+     *     system
+     * @throws TimeSourceFailure if the current time is not one a Twitter
+     *     Snowflake can have
      */
     #[Override]
     public function create(): TwitterSnowflake
     {
-        return $this->createFromDateTime($this->clock->now());
+        $milliseconds = $this->systemTime->milliseconds() - Epoch::Twitter->value;
+
+        if ($milliseconds < 0) {
+            throw new TimeSourceFailure(sprintf(
+                'The current time is before %s, the first time the factory can use',
+                Epoch::Twitter->toIso8601(),
+            ));
+        }
+
+        if ($milliseconds > self::MAX_TIMESTAMP) {
+            throw new TimeSourceFailure(
+                'The current time is after 2080-07-10T17:30:30.208+00:00, the last time the factory can use',
+            );
+        }
+
+        return $this->createForMilliseconds($milliseconds);
     }
 
     /**
@@ -124,7 +123,12 @@ final class TwitterSnowflakeFactory implements SnowflakeFactory
     }
 
     /**
-     * @throws InvalidArgument
+     * @throws InvalidArgument if the date-time is not one a Twitter Snowflake
+     *     can have
+     * @throws RandomSourceFailure if PHP cannot get a random number from the
+     *     system
+     * @throws TimeSourceFailure if the timestamp must move past the latest time
+     *     a Twitter Snowflake can have
      */
     #[Override]
     public function createFromDateTime(DateTimeInterface $dateTime): TwitterSnowflake
@@ -138,45 +142,13 @@ final class TwitterSnowflakeFactory implements SnowflakeFactory
             ));
         }
 
-        if ($milliseconds > 0x1ffffffffff) {
+        if ($milliseconds > self::MAX_TIMESTAMP) {
             throw new InvalidArgument(
                 'Twitter Snowflakes cannot have a date-time greater than 2080-07-10T17:30:30.208+00:00',
             );
         }
 
-        // The timestamp returns to the time once the time passes it. A time
-        // earlier than the one given before it is used as given.
-        $this->timestamp = $milliseconds < $this->lastMilliseconds
-            ? $milliseconds
-            : max($milliseconds, $this->timestamp);
-
-        $this->lastMilliseconds = $milliseconds;
-
-        // The sequence counts the Snowflakes of the timestamp's millisecond,
-        // which is later than the date-time's when the timestamp is ahead.
-        if ($this->timestamp !== $milliseconds) {
-            $dateTime = DateTimeImmutable::createFromInterface($dateTime)
-                ->setTimezone(new DateTimeZone('UTC'))
-                ->modify(sprintf('+%d milliseconds', $this->timestamp - $milliseconds));
-        }
-
-        // Use modular arithmetic to roll over the sequence value at mod 0x1000
-        // (4096).
-        $sequence = $this->sequence->next((string) $this->machineId, $dateTime) % 0x1000;
-
-        $milliseconds = $this->timestamp;
-        $millisecondsShifted = $milliseconds << self::TIMESTAMP_BIT_SHIFTS;
-
-        // If the sequence is currently 0x0fff (4095), move the timestamp ahead
-        // for the Snowflakes that follow, since we're rolling over.
-        if ($sequence === 0x0fff) {
-            $this->timestamp++;
-        }
-
-        /** @var int<0, max> $identifier */
-        $identifier = $millisecondsShifted | $this->machineIdShifted | $sequence;
-
-        return new TwitterSnowflake($identifier);
+        return $this->createForMilliseconds($milliseconds);
     }
 
     /**
@@ -207,6 +179,29 @@ final class TwitterSnowflakeFactory implements SnowflakeFactory
     #[Override]
     public function createFromString(string $identifier): TwitterSnowflake
     {
+        return new TwitterSnowflake($identifier);
+    }
+
+    /**
+     * @param int $milliseconds The time of the Snowflake, in milliseconds from
+     *     the Twitter epoch, which is not negative
+     *
+     * @throws RandomSourceFailure
+     * @throws TimeSourceFailure
+     */
+    private function createForMilliseconds(int $milliseconds): TwitterSnowflake
+    {
+        $bits = $this->nextTimestampAndSequence(
+            $milliseconds,
+            self::MAX_TIMESTAMP,
+            self::TIMESTAMP_BIT_SHIFTS,
+            self::MAX_SEQUENCE,
+        );
+
+        // The largest timestamp leaves the highest of the 64 bits clear.
+        /** @var int<0, max> $identifier */
+        $identifier = $bits | $this->machineIdShifted;
+
         return new TwitterSnowflake($identifier);
     }
 }

@@ -5,19 +5,18 @@ declare(strict_types=1);
 namespace Ramsey\Test\Identifier\Snowflake;
 
 use DateTimeImmutable;
-use DateTimeInterface;
 use DateTimeZone;
+use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Service\Clock\ClockSequence;
-use Ramsey\Identifier\Service\Clock\FrozenClock;
-use Ramsey\Identifier\Service\Clock\FrozenClockSequence;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Snowflake\Epoch;
 use Ramsey\Identifier\Snowflake\InstagramSnowflakeFactory;
+use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
+use Random\RandomException;
 
-use function array_map;
-use function count;
 use function sprintf;
 
 class InstagramSnowflakeFactoryTest extends TestCase
@@ -31,11 +30,9 @@ class InstagramSnowflakeFactoryTest extends TestCase
 
     public function testCreateWithFactoryDeterministicValues(): void
     {
-        $factory = new InstagramSnowflakeFactory(
-            0,
-            new FrozenClock(new DateTimeImmutable('2011-08-24 21:07:01.721')),
-            new FrozenClockSequence(0),
-        );
+        ReplacedFunctions::returns('microtime', 1314220021.721);
+        ReplacedFunctions::returns('random_int', 0);
+        $factory = new InstagramSnowflakeFactory(0);
 
         $snowflake = $factory->create();
 
@@ -48,7 +45,8 @@ class InstagramSnowflakeFactoryTest extends TestCase
     public function testCreateFromDateTime(): void
     {
         $dateTime = new DateTimeImmutable('2022-09-25 17:32:12.345678');
-        $factory = new InstagramSnowflakeFactory(1, sequence: new FrozenClockSequence(1));
+        ReplacedFunctions::returns('random_int', 1);
+        $factory = new InstagramSnowflakeFactory(1);
         $snowflake = $factory->createFromDateTime($dateTime);
 
         $this->assertNotSame($dateTime, $snowflake->getDateTime());
@@ -276,7 +274,8 @@ class InstagramSnowflakeFactoryTest extends TestCase
 
     public function testCreateFromDateTimeForOutOfBoundsDateTime(): void
     {
-        $factory = new InstagramSnowflakeFactory(0x1fff, sequence: new FrozenClockSequence(0x3ff));
+        ReplacedFunctions::returns('random_int', 0x3ff);
+        $factory = new InstagramSnowflakeFactory(0x1fff);
 
         $this->expectException(InvalidArgument::class);
         $this->expectExceptionMessage(
@@ -288,7 +287,8 @@ class InstagramSnowflakeFactoryTest extends TestCase
 
     public function testCreateFromDateTimeWithMaxValuesReturnsMaxIdentifier(): void
     {
-        $factory = new InstagramSnowflakeFactory(0x1fff, sequence: new FrozenClockSequence(0x3ff));
+        ReplacedFunctions::returns('random_int', 0x3ff);
+        $factory = new InstagramSnowflakeFactory(0x1fff);
         $snowflake = $factory->createFromDateTime(new DateTimeImmutable('2081-04-30 12:54:37.272'));
 
         $this->assertSame('18446744073709551615', $snowflake->toInteger());
@@ -296,9 +296,10 @@ class InstagramSnowflakeFactoryTest extends TestCase
 
     public function testConstructorRollsOverIdentifier(): void
     {
-        $clock = new FrozenClock(new DateTimeImmutable(Epoch::Instagram->toIso8601()));
-        $rolledOver = new InstagramSnowflakeFactory(0x2000, $clock, new FrozenClockSequence(0));
-        $zero = new InstagramSnowflakeFactory(0, $clock, new FrozenClockSequence(0));
+        ReplacedFunctions::returns('microtime', 1314220021.721);
+        ReplacedFunctions::returns('random_int', 0);
+        $rolledOver = new InstagramSnowflakeFactory(0x2000);
+        $zero = new InstagramSnowflakeFactory(0);
 
         $this->assertSame($zero->create()->toString(), $rolledOver->create()->toString());
     }
@@ -319,21 +320,9 @@ class InstagramSnowflakeFactoryTest extends TestCase
         $twoLater = new DateTimeImmutable('2022-09-25 17:32:12.347');
         $milliseconds = 1664127132345 - Epoch::Instagram->value;
 
-        /** @var list<DateTimeInterface | null> $asked */
-        $asked = [];
-        $sequence = $this->mockery(ClockSequence::class);
-        $sequence
-            ->expects('next')
-            ->times(5)
-            ->andReturnUsing(
-                function (?string $state, ?DateTimeInterface $dateTime) use (&$asked): int {
-                    $asked[] = $dateTime;
-
-                    return [0x03ff, 3, 4, 5, 6][count($asked) - 1];
-                },
-            );
-
-        $factory = new InstagramSnowflakeFactory(0, sequence: $sequence);
+        // Each millisecond begins its sequence at a random number.
+        ReplacedFunctions::returns('random_int', 0x03ff, 3, 9);
+        $factory = new InstagramSnowflakeFactory(0);
 
         // The largest sequence value moves the timestamp one millisecond ahead
         // for the Snowflakes that follow.
@@ -344,74 +333,173 @@ class InstagramSnowflakeFactoryTest extends TestCase
         $this->assertSame($milliseconds + 1 << 23 | 4, $factory->createFromDateTime($oneLater)->toInteger());
 
         // The time has passed the timestamp.
-        $this->assertSame($milliseconds + 2 << 23 | 5, $factory->createFromDateTime($twoLater)->toInteger());
+        $this->assertSame($milliseconds + 2 << 23 | 9, $factory->createFromDateTime($twoLater)->toInteger());
 
         // A time earlier than the one before it is used as given.
-        $this->assertSame($milliseconds + 1 << 23 | 6, $factory->createFromDateTime($oneLater)->toInteger());
-
-        // The sequence is asked for the millisecond of each timestamp.
-        $this->assertSame($time, $asked[0]);
-        $this->assertSame(
-            ['12.345', '12.346', '12.346', '12.347', '12.346'],
-            array_map(static fn (?DateTimeInterface $dateTime): ?string => $dateTime?->format('s.v'), $asked),
-        );
-        $this->assertSame($oneLater, $asked[2]);
-        $this->assertSame($twoLater, $asked[3]);
-        $this->assertSame($oneLater, $asked[4]);
+        $this->assertSame($milliseconds + 1 << 23 | 5, $factory->createFromDateTime($oneLater)->toInteger());
     }
 
-    public function testCreateFromDateTimeUsesOnlyTheBitsOfTheSequenceValue(): void
+    public function testCreateFromDateTimeReturnsTheSequenceToZeroAfterItsLargestValue(): void
     {
-        $dateTime = new DateTimeImmutable('2022-09-25 17:32:12.345');
-        $expected = new InstagramSnowflakeFactory(0, sequence: new FrozenClockSequence(3));
-        $factory = new InstagramSnowflakeFactory(0, sequence: new FrozenClockSequence(0x0403));
+        $time = new DateTimeImmutable('2022-09-25 17:32:12.345');
+        $later = new DateTimeImmutable('2022-09-25 17:32:12.350');
+        $milliseconds = 1664127132345 - Epoch::Instagram->value;
 
-        $this->assertSame(
-            $expected->createFromDateTime($dateTime)->toInteger(),
-            $factory->createFromDateTime($dateTime)->toInteger(),
-        );
+        ReplacedFunctions::returns('random_int', 0x03ff, 20);
+        $factory = new InstagramSnowflakeFactory(0);
+
+        $this->assertSame($milliseconds << 23 | 0x03ff, $factory->createFromDateTime($time)->toInteger());
+        $this->assertSame($milliseconds + 5 << 23 | 20, $factory->createFromDateTime($later)->toInteger());
+
+        // The time went backward to a millisecond that has had its largest
+        // sequence value.
+        $this->assertSame($milliseconds << 23 | 0, $factory->createFromDateTime($time)->toInteger());
+        $this->assertSame($milliseconds << 23 | 1, $factory->createFromDateTime($time)->toInteger());
     }
 
-    public function testCreateFromDateTimeRefusesATimestampPastTheLatestMillisecond(): void
+    public function testCreateFromDateTimeThrowsWhenTheTimestampMustMovePastTheLatestMillisecond(): void
     {
         $latest = new DateTimeImmutable('2081-04-30 12:54:37.272');
-        $factory = new InstagramSnowflakeFactory(0, sequence: new FrozenClockSequence(0x03ff));
+        ReplacedFunctions::returns('random_int', 0x03ff);
+        $factory = new InstagramSnowflakeFactory(0);
         $factory->createFromDateTime($latest);
 
-        $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage('Invalid Snowflake');
+        $this->expectException(TimeSourceFailure::class);
+        $this->expectExceptionMessage(
+            'The timestamp cannot move past the latest time a Snowflake of this kind can have',
+        );
 
         $factory->createFromDateTime($latest);
     }
 
-    public function testCreateFromDateTimeAsksTheSequenceForTheInstantOfTheTimestampWhenTheClockGoesBack(): void
+    public function testCreateFromDateTimeMovesTheTimestampAheadWhenTheClockGoesBack(): void
     {
         $time = new DateTimeImmutable('2026-11-01 01:59:59.999', new DateTimeZone('America/Chicago'));
-
-        /** @var list<DateTimeInterface | null> $asked */
-        $asked = [];
-        $sequence = $this->mockery(ClockSequence::class);
-        $sequence
-            ->expects('next')
-            ->times(2)
-            ->andReturnUsing(
-                function (?string $state, ?DateTimeInterface $dateTime) use (&$asked): int {
-                    $asked[] = $dateTime;
-
-                    return [0x03ff, 3][count($asked) - 1];
-                },
-            );
-
-        $factory = new InstagramSnowflakeFactory(0, sequence: $sequence);
+        ReplacedFunctions::returns('random_int', 0x03ff, 3);
+        $factory = new InstagramSnowflakeFactory(0);
 
         // The largest sequence value moves the timestamp one millisecond ahead,
-        // and the sequence is asked for the instant of that millisecond, even
-        // though the date-time is in the last millisecond before the clock goes
-        // back one hour.
-        $factory->createFromDateTime($time);
-        $factory->createFromDateTime($time);
+        // to the instant of that millisecond, even though the date-time is in
+        // the last millisecond before the clock goes back one hour.
+        $this->assertSame('1793516399.999', $factory->createFromDateTime($time)->getDateTime()->format('U.v'));
+        $this->assertSame('1793516400.000', $factory->createFromDateTime($time)->getDateTime()->format('U.v'));
+    }
 
-        $this->assertSame('1793516399.999', $asked[0]?->format('U.v'));
-        $this->assertSame('1793516400.000', $asked[1]?->format('U.v'));
+    public function testCreateReadsTheSystemTime(): void
+    {
+        ReplacedFunctions::returns('microtime', 1664127132.345678);
+        ReplacedFunctions::returns('random_int', 7);
+
+        $snowflake = (new InstagramSnowflakeFactory(0))->create();
+
+        $this->assertSame(1664127132345 - Epoch::Instagram->value << 23 | 7, $snowflake->toInteger());
+        $this->assertSame('2022-09-25 17:32:12.345000', $snowflake->getDateTime()->format('Y-m-d H:i:s.u'));
+    }
+
+    public function testCreateAndCreateFromDateTimeCountOneSequence(): void
+    {
+        $milliseconds = 1664127132345 - Epoch::Instagram->value;
+        ReplacedFunctions::returns('microtime', 1664127132.345);
+        ReplacedFunctions::returns('random_int', 7);
+        $factory = new InstagramSnowflakeFactory(0);
+
+        $this->assertSame($milliseconds << 23 | 7, $factory->create()->toInteger());
+        $this->assertSame(
+            $milliseconds << 23 | 8,
+            $factory->createFromDateTime(new DateTimeImmutable('2022-09-25 17:32:12.345'))->toInteger(),
+        );
+        $this->assertSame($milliseconds << 23 | 9, $factory->create()->toInteger());
+    }
+
+    public function testEachFactoryCountsItsOwnSequence(): void
+    {
+        $milliseconds = 1664127132345 - Epoch::Instagram->value;
+        ReplacedFunctions::returns('microtime', 1664127132.345);
+        ReplacedFunctions::returns('random_int', 7, 100);
+        $first = new InstagramSnowflakeFactory(0);
+        $second = new InstagramSnowflakeFactory(0);
+
+        $this->assertSame($milliseconds << 23 | 7, $first->create()->toInteger());
+        $this->assertSame($milliseconds << 23 | 100, $second->create()->toInteger());
+        $this->assertSame($milliseconds << 23 | 8, $first->create()->toInteger());
+        $this->assertSame($milliseconds << 23 | 101, $second->create()->toInteger());
+    }
+
+    public function testCreateAtTheLatestTime(): void
+    {
+        ReplacedFunctions::returns('microtime', 3513243277.272);
+        ReplacedFunctions::returns('random_int', 0);
+
+        $snowflake = (new InstagramSnowflakeFactory(0))->create();
+
+        $this->assertSame('3513243277.272', $snowflake->getDateTime()->format('U.v'));
+    }
+
+    public function testCreateThrowsWhenTheSystemTimeIsBeforeTheEpoch(): void
+    {
+        ReplacedFunctions::returns('microtime', 1314220021.720);
+        $factory = new InstagramSnowflakeFactory(0);
+
+        $this->expectException(TimeSourceFailure::class);
+        $this->expectExceptionMessage(
+            'The current time is before 2011-08-24T21:07:01.721+00:00, the first time the factory can use',
+        );
+
+        $factory->create();
+    }
+
+    public function testCreateThrowsWhenTheSystemTimeIsAfterTheLatestTime(): void
+    {
+        ReplacedFunctions::returns('microtime', 3513243277.273);
+        $factory = new InstagramSnowflakeFactory(0);
+
+        $this->expectException(TimeSourceFailure::class);
+        $this->expectExceptionMessage(
+            'The current time is after 2081-04-30T12:54:37.272+00:00, the last time the factory can use',
+        );
+
+        $factory->create();
+    }
+
+    public function testCreateThrowsWhenTheRandomSourceFails(): void
+    {
+        $failure = new RandomException('No random numbers');
+        ReplacedFunctions::throws('random_int', $failure);
+        $factory = new InstagramSnowflakeFactory(0);
+
+        try {
+            $factory->create();
+            $this->fail('Expected the random source to fail');
+        } catch (RandomSourceFailure $exception) {
+            $this->assertSame('Unable to get a random number from the system', $exception->getMessage());
+            $this->assertSame($failure, $exception->getPrevious());
+        }
+    }
+
+    public function testCreateWithoutMicrotime(): void
+    {
+        ReplacedFunctions::remove('microtime');
+        $factory = new InstagramSnowflakeFactory(0);
+
+        // The factory was made when the function did not exist, so it does not
+        // call it.
+        ReplacedFunctions::replace('microtime', static fn (): never => throw new LogicException('Unexpected call'));
+
+        $before = new DateTimeImmutable('-1 second');
+        $dateTime = $factory->create()->getDateTime();
+        $after = new DateTimeImmutable('+1 second');
+
+        $this->assertGreaterThan($before, $dateTime);
+        $this->assertLessThan($after, $dateTime);
+    }
+
+    public function testCreateFromDateTimeAtTheEpoch(): void
+    {
+        ReplacedFunctions::returns('random_int', 3);
+        $factory = new InstagramSnowflakeFactory(0);
+
+        $snowflake = $factory->createFromDateTime(new DateTimeImmutable(Epoch::Instagram->toIso8601()));
+
+        $this->assertSame(3, $snowflake->toInteger());
     }
 }

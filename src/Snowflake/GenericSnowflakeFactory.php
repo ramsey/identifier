@@ -25,22 +25,18 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Snowflake;
 
-use Brick\Math\BigInteger;
-use DateTimeImmutable;
 use DateTimeInterface;
-use DateTimeZone;
 use Override;
-use Psr\Clock\ClockInterface as Clock;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Service\Clock\ClockSequence;
-use Ramsey\Identifier\Service\Clock\MonotonicClockSequence;
-use Ramsey\Identifier\Service\Clock\SystemClock;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Snowflake;
+use Ramsey\Identifier\Snowflake\Internal\CountsSequences;
 use Ramsey\Identifier\Snowflake\Internal\StandardFactory;
+use Ramsey\Identifier\Snowflake\Internal\SystemTime;
 use Ramsey\Identifier\Snowflake\Internal\Time;
 use Ramsey\Identifier\SnowflakeFactory;
 
-use function max;
 use function sprintf;
 
 /**
@@ -51,29 +47,19 @@ use function sprintf;
  */
 final class GenericSnowflakeFactory implements SnowflakeFactory
 {
+    use CountsSequences;
     use StandardFactory;
 
+    private const int MAX_SEQUENCE = 0x0fff;
+    private const int MAX_TIMESTAMP = 0x3ffffffffff;
     private const int TIMESTAMP_BIT_SHIFTS = 22;
-
-    /**
-     * The time given for the last Snowflake, in milliseconds from the epoch
-     */
-    private int $lastMilliseconds = 0;
-
-    /**
-     * The timestamp of the last Snowflake, in milliseconds from the epoch, or
-     * one more when that Snowflake had the largest sequence value
-     *
-     * The timestamp moves ahead of the time when the sequence value rolls
-     * over, so that the values are monotonically increasing. It stays there
-     * until the time passes it.
-     */
-    private int $timestamp = 0;
 
     /**
      * For performance, we'll prepare the node ID bits and store for later use
      */
     private readonly int $nodeIdShifted;
+
+    private readonly SystemTime $systemTime;
 
     private readonly int $epochOffset;
 
@@ -83,39 +69,56 @@ final class GenericSnowflakeFactory implements SnowflakeFactory
      *     giving it an effective range of 0-1023 (i.e., 10 bits)
      * @param Epoch | int $epochOffset The offset from the Unix Epoch in
      *     milliseconds to use when creating Snowflake identifiers
-     * @param Clock $clock A clock used to provide a date-time instance;
-     *     defaults to {@see SystemClock}
-     * @param ClockSequence $sequence A clock sequence value to prevent
-     *     collisions; defaults to {@see MonotonicClockSequence}
      *
      * @throws InvalidArgument when the node identifier is negative
      */
     public function __construct(
-        private readonly int $nodeId,
+        int $nodeId,
         Epoch | int $epochOffset,
-        private readonly Clock $clock = new SystemClock(),
-        private readonly ClockSequence $sequence = new MonotonicClockSequence(),
     ) {
-        if ($this->nodeId < 0) {
+        if ($nodeId < 0) {
             throw new InvalidArgument(sprintf(
                 'The node identifier must not be negative; received %d',
-                $this->nodeId,
+                $nodeId,
             ));
         }
 
         // Use modular arithmetic to roll over the node value at mod 0x0400
         // (1024).
-        $this->nodeIdShifted = $this->nodeId % 0x0400 << 12;
+        $this->nodeIdShifted = $nodeId % 0x0400 << 12;
         $this->epochOffset = $epochOffset instanceof Epoch ? $epochOffset->value : $epochOffset;
+        $this->systemTime = new SystemTime();
     }
 
     /**
-     * @throws InvalidArgument
+     * @throws RandomSourceFailure if PHP cannot get a random number from the
+     *     system
+     * @throws TimeSourceFailure if the current time is not one a Snowflake of
+     *     this epoch can have
      */
     #[Override]
     public function create(): Snowflake
     {
-        return $this->createFromDateTime($this->clock->now());
+        $now = $this->systemTime->milliseconds();
+
+        if ($now < $this->epochOffset) {
+            throw new TimeSourceFailure(sprintf(
+                'The current time is before %s, the first time the factory can use',
+                Time::getDateTimeForUnixMilliseconds($this->epochOffset)->format(DateTimeInterface::RFC3339_EXTENDED),
+            ));
+        }
+
+        // The time is compared with the epoch before the epoch is subtracted
+        // from it, since the difference of the two may not fit in an integer.
+        if ($this->epochOffset < $now - self::MAX_TIMESTAMP) {
+            throw new TimeSourceFailure(sprintf(
+                'The current time is after %s, the last time the factory can use',
+                Time::getDateTimeForUnixMilliseconds($this->epochOffset + self::MAX_TIMESTAMP)
+                    ->format(DateTimeInterface::RFC3339_EXTENDED),
+            ));
+        }
+
+        return $this->createForMilliseconds($now - $this->epochOffset);
     }
 
     /**
@@ -130,7 +133,12 @@ final class GenericSnowflakeFactory implements SnowflakeFactory
     }
 
     /**
-     * @throws InvalidArgument
+     * @throws InvalidArgument if the date-time is not one a Snowflake of this
+     *     epoch can have
+     * @throws RandomSourceFailure if PHP cannot get a random number from the
+     *     system
+     * @throws TimeSourceFailure if the timestamp must move past the latest time
+     *     a Snowflake of this epoch can have
      */
     #[Override]
     public function createFromDateTime(DateTimeInterface $dateTime): Snowflake
@@ -150,10 +158,10 @@ final class GenericSnowflakeFactory implements SnowflakeFactory
         // A date-time too late to count exactly is later than every latest
         // date-time that can be counted exactly.
         if (
-            $milliseconds > 0x3ffffffffff
-            && ($isExact || $this->epochOffset <= Time::MAX_EXACT_UNIX_MILLISECONDS - 0x3ffffffffff)
+            $milliseconds > self::MAX_TIMESTAMP
+            && ($isExact || $this->epochOffset <= Time::MAX_EXACT_UNIX_MILLISECONDS - self::MAX_TIMESTAMP)
         ) {
-            $maxDateTime = Time::getDateTimeForUnixMilliseconds(0x3ffffffffff + $this->epochOffset);
+            $maxDateTime = Time::getDateTimeForUnixMilliseconds(self::MAX_TIMESTAMP + $this->epochOffset);
 
             throw new InvalidArgument(sprintf(
                 'Snowflakes with epoch offset %d cannot have a date-time greater than %s',
@@ -171,47 +179,7 @@ final class GenericSnowflakeFactory implements SnowflakeFactory
             ));
         }
 
-        // The timestamp returns to the time once the time passes it. A time
-        // earlier than the one given before it is used as given.
-        $this->timestamp = $milliseconds < $this->lastMilliseconds
-            ? $milliseconds
-            : max($milliseconds, $this->timestamp);
-
-        $this->lastMilliseconds = $milliseconds;
-
-        // The sequence counts the Snowflakes of the timestamp's millisecond,
-        // which is later than the date-time's when the timestamp is ahead.
-        if ($this->timestamp !== $milliseconds) {
-            $dateTime = DateTimeImmutable::createFromInterface($dateTime)
-                ->setTimezone(new DateTimeZone('UTC'))
-                ->modify(sprintf('+%d milliseconds', $this->timestamp - $milliseconds));
-        }
-
-        // Use modular arithmetic to roll over the sequence value at mod 0x1000
-        // (4096).
-        $sequence = $this->sequence->next((string) $this->nodeId, $dateTime) % 0x1000;
-
-        $milliseconds = $this->timestamp;
-        $millisecondsShifted = $milliseconds << self::TIMESTAMP_BIT_SHIFTS;
-
-        // If the sequence is currently 0x0fff (4095), move the timestamp ahead
-        // for the Snowflakes that follow, since we're rolling over.
-        if ($sequence === 0x0fff) {
-            $this->timestamp++;
-        }
-
-        if ($millisecondsShifted > $milliseconds) {
-            /** @var int<0, max> $identifier */
-            $identifier = $millisecondsShifted | $this->nodeIdShifted | $sequence;
-        } else {
-            /** @var non-empty-string & numeric-string $identifier */
-            $identifier = (string) BigInteger::of($milliseconds)
-                ->shiftedLeft(self::TIMESTAMP_BIT_SHIFTS)
-                ->or($this->nodeIdShifted)
-                ->or($sequence);
-        }
-
-        return new GenericSnowflake($identifier, $this->epochOffset);
+        return $this->createForMilliseconds($milliseconds);
     }
 
     /**
@@ -242,6 +210,30 @@ final class GenericSnowflakeFactory implements SnowflakeFactory
     #[Override]
     public function createFromString(string $identifier): Snowflake
     {
+        return new GenericSnowflake($identifier, $this->epochOffset);
+    }
+
+    /**
+     * @param int $milliseconds The time of the Snowflake, in milliseconds from
+     *     the epoch, which is not negative
+     *
+     * @throws RandomSourceFailure
+     * @throws TimeSourceFailure
+     */
+    private function createForMilliseconds(int $milliseconds): Snowflake
+    {
+        $bits = $this->nextTimestampAndSequence(
+            $milliseconds,
+            self::MAX_TIMESTAMP,
+            self::TIMESTAMP_BIT_SHIFTS,
+            self::MAX_SEQUENCE,
+        ) | $this->nodeIdShifted;
+
+        // A value greater than PHP_INT_MAX is a negative integer here, and
+        // its unsigned value is a string of decimal digits.
+        /** @var int<0, max> | numeric-string $identifier */
+        $identifier = $bits >= 0 ? $bits : sprintf('%u', $bits);
+
         return new GenericSnowflake($identifier, $this->epochOffset);
     }
 }

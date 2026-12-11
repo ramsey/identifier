@@ -5,19 +5,18 @@ declare(strict_types=1);
 namespace Ramsey\Test\Identifier\Snowflake;
 
 use DateTimeImmutable;
-use DateTimeInterface;
 use DateTimeZone;
+use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Service\Clock\ClockSequence;
-use Ramsey\Identifier\Service\Clock\FrozenClock;
-use Ramsey\Identifier\Service\Clock\FrozenClockSequence;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Snowflake\DiscordSnowflakeFactory;
 use Ramsey\Identifier\Snowflake\Epoch;
+use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
+use Random\RandomException;
 
-use function array_map;
-use function count;
 use function sprintf;
 
 class DiscordSnowflakeFactoryTest extends TestCase
@@ -31,12 +30,9 @@ class DiscordSnowflakeFactoryTest extends TestCase
 
     public function testCreateWithFactoryDeterministicValues(): void
     {
-        $factory = new DiscordSnowflakeFactory(
-            0,
-            0,
-            new FrozenClock(new DateTimeImmutable('2015-01-01 00:00:00.000')),
-            new FrozenClockSequence(0),
-        );
+        ReplacedFunctions::returns('microtime', 1420070400.000);
+        ReplacedFunctions::returns('random_int', 0);
+        $factory = new DiscordSnowflakeFactory(0, 0);
 
         $snowflake = $factory->create();
 
@@ -49,7 +45,8 @@ class DiscordSnowflakeFactoryTest extends TestCase
     public function testCreateFromDateTime(): void
     {
         $dateTime = new DateTimeImmutable('2022-09-25 17:32:12.345678');
-        $factory = new DiscordSnowflakeFactory(1, 2, sequence: new FrozenClockSequence(1));
+        ReplacedFunctions::returns('random_int', 1);
+        $factory = new DiscordSnowflakeFactory(1, 2);
         $snowflake = $factory->createFromDateTime($dateTime);
 
         $this->assertNotSame($dateTime, $snowflake->getDateTime());
@@ -280,7 +277,8 @@ class DiscordSnowflakeFactoryTest extends TestCase
 
     public function testCreateFromDateTimeForOutOfBoundsDateTime(): void
     {
-        $factory = new DiscordSnowflakeFactory(0x1f, 0x1f, sequence: new FrozenClockSequence(0x0fff));
+        ReplacedFunctions::returns('random_int', 0x0fff);
+        $factory = new DiscordSnowflakeFactory(0x1f, 0x1f);
 
         $this->expectException(InvalidArgument::class);
         $this->expectExceptionMessage(
@@ -292,7 +290,8 @@ class DiscordSnowflakeFactoryTest extends TestCase
 
     public function testCreateFromDateTimeWithMaxValuesReturnsMaxIdentifier(): void
     {
-        $factory = new DiscordSnowflakeFactory(0x1f, 0x1f, sequence: new FrozenClockSequence(0x0fff));
+        ReplacedFunctions::returns('random_int', 0x0fff);
+        $factory = new DiscordSnowflakeFactory(0x1f, 0x1f);
         $snowflake = $factory->createFromDateTime(new DateTimeImmutable('2154-05-15 07:35:11.103'));
 
         $this->assertSame('18446744073709551615', $snowflake->toInteger());
@@ -300,28 +299,12 @@ class DiscordSnowflakeFactoryTest extends TestCase
 
     public function testConstructorRollsOverWorkerAndProcessIds(): void
     {
-        $clock = new FrozenClock(new DateTimeImmutable('2024-01-01 00:00:00'));
-        $rolledOver = new DiscordSnowflakeFactory(0x20, 0x20, $clock, new FrozenClockSequence(0));
-        $zero = new DiscordSnowflakeFactory(0, 0, $clock, new FrozenClockSequence(0));
+        ReplacedFunctions::returns('microtime', 1704067200.0);
+        ReplacedFunctions::returns('random_int', 0);
+        $rolledOver = new DiscordSnowflakeFactory(0x20, 0x20);
+        $zero = new DiscordSnowflakeFactory(0, 0);
 
         $this->assertSame($zero->create()->toString(), $rolledOver->create()->toString());
-    }
-
-    public function testCreateUsesTheSumOfWorkerAndProcessIdsAsSequenceState(): void
-    {
-        $sequence = $this->mockery(ClockSequence::class);
-        $sequence->expects('next')
-            ->withArgs(static fn (?string $state): bool => $state === '45')
-            ->andReturn(0);
-
-        $factory = new DiscordSnowflakeFactory(
-            15,
-            30,
-            new FrozenClock(new DateTimeImmutable('2024-01-01 00:00:00')),
-            $sequence,
-        );
-
-        $factory->create();
     }
 
     public function testConstructorRefusesANegativeWorkerId(): void
@@ -349,21 +332,9 @@ class DiscordSnowflakeFactoryTest extends TestCase
         $twoLater = new DateTimeImmutable('2022-09-25 17:32:12.347');
         $milliseconds = 1664127132345 - Epoch::Discord->value;
 
-        /** @var list<DateTimeInterface | null> $asked */
-        $asked = [];
-        $sequence = $this->mockery(ClockSequence::class);
-        $sequence
-            ->expects('next')
-            ->times(5)
-            ->andReturnUsing(
-                function (?string $state, ?DateTimeInterface $dateTime) use (&$asked): int {
-                    $asked[] = $dateTime;
-
-                    return [0x0fff, 3, 4, 5, 6][count($asked) - 1];
-                },
-            );
-
-        $factory = new DiscordSnowflakeFactory(0, 0, sequence: $sequence);
+        // Each millisecond begins its sequence at a random number.
+        ReplacedFunctions::returns('random_int', 0x0fff, 3, 9);
+        $factory = new DiscordSnowflakeFactory(0, 0);
 
         // The largest sequence value moves the timestamp one millisecond ahead
         // for the Snowflakes that follow.
@@ -374,74 +345,173 @@ class DiscordSnowflakeFactoryTest extends TestCase
         $this->assertSame($milliseconds + 1 << 22 | 4, $factory->createFromDateTime($oneLater)->toInteger());
 
         // The time has passed the timestamp.
-        $this->assertSame($milliseconds + 2 << 22 | 5, $factory->createFromDateTime($twoLater)->toInteger());
+        $this->assertSame($milliseconds + 2 << 22 | 9, $factory->createFromDateTime($twoLater)->toInteger());
 
         // A time earlier than the one before it is used as given.
-        $this->assertSame($milliseconds + 1 << 22 | 6, $factory->createFromDateTime($oneLater)->toInteger());
-
-        // The sequence is asked for the millisecond of each timestamp.
-        $this->assertSame($time, $asked[0]);
-        $this->assertSame(
-            ['12.345', '12.346', '12.346', '12.347', '12.346'],
-            array_map(static fn (?DateTimeInterface $dateTime): ?string => $dateTime?->format('s.v'), $asked),
-        );
-        $this->assertSame($oneLater, $asked[2]);
-        $this->assertSame($twoLater, $asked[3]);
-        $this->assertSame($oneLater, $asked[4]);
+        $this->assertSame($milliseconds + 1 << 22 | 5, $factory->createFromDateTime($oneLater)->toInteger());
     }
 
-    public function testCreateFromDateTimeUsesOnlyTheBitsOfTheSequenceValue(): void
+    public function testCreateFromDateTimeReturnsTheSequenceToZeroAfterItsLargestValue(): void
     {
-        $dateTime = new DateTimeImmutable('2022-09-25 17:32:12.345');
-        $expected = new DiscordSnowflakeFactory(0, 0, sequence: new FrozenClockSequence(3));
-        $factory = new DiscordSnowflakeFactory(0, 0, sequence: new FrozenClockSequence(0x1003));
+        $time = new DateTimeImmutable('2022-09-25 17:32:12.345');
+        $later = new DateTimeImmutable('2022-09-25 17:32:12.350');
+        $milliseconds = 1664127132345 - Epoch::Discord->value;
 
-        $this->assertSame(
-            $expected->createFromDateTime($dateTime)->toInteger(),
-            $factory->createFromDateTime($dateTime)->toInteger(),
-        );
+        ReplacedFunctions::returns('random_int', 0x0fff, 20);
+        $factory = new DiscordSnowflakeFactory(0, 0);
+
+        $this->assertSame($milliseconds << 22 | 0x0fff, $factory->createFromDateTime($time)->toInteger());
+        $this->assertSame($milliseconds + 5 << 22 | 20, $factory->createFromDateTime($later)->toInteger());
+
+        // The time went backward to a millisecond that has had its largest
+        // sequence value.
+        $this->assertSame($milliseconds << 22 | 0, $factory->createFromDateTime($time)->toInteger());
+        $this->assertSame($milliseconds << 22 | 1, $factory->createFromDateTime($time)->toInteger());
     }
 
-    public function testCreateFromDateTimeRefusesATimestampPastTheLatestMillisecond(): void
+    public function testCreateFromDateTimeThrowsWhenTheTimestampMustMovePastTheLatestMillisecond(): void
     {
         $latest = new DateTimeImmutable('2154-05-15 07:35:11.103');
-        $factory = new DiscordSnowflakeFactory(0, 0, sequence: new FrozenClockSequence(0x0fff));
+        ReplacedFunctions::returns('random_int', 0x0fff);
+        $factory = new DiscordSnowflakeFactory(0, 0);
         $factory->createFromDateTime($latest);
 
-        $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage('Invalid Snowflake');
+        $this->expectException(TimeSourceFailure::class);
+        $this->expectExceptionMessage(
+            'The timestamp cannot move past the latest time a Snowflake of this kind can have',
+        );
 
         $factory->createFromDateTime($latest);
     }
 
-    public function testCreateFromDateTimeAsksTheSequenceForTheInstantOfTheTimestampWhenTheClockGoesBack(): void
+    public function testCreateFromDateTimeMovesTheTimestampAheadWhenTheClockGoesBack(): void
     {
         $time = new DateTimeImmutable('2026-11-01 01:59:59.999', new DateTimeZone('America/Chicago'));
-
-        /** @var list<DateTimeInterface | null> $asked */
-        $asked = [];
-        $sequence = $this->mockery(ClockSequence::class);
-        $sequence
-            ->expects('next')
-            ->times(2)
-            ->andReturnUsing(
-                function (?string $state, ?DateTimeInterface $dateTime) use (&$asked): int {
-                    $asked[] = $dateTime;
-
-                    return [0x0fff, 3][count($asked) - 1];
-                },
-            );
-
-        $factory = new DiscordSnowflakeFactory(0, 0, sequence: $sequence);
+        ReplacedFunctions::returns('random_int', 0x0fff, 3);
+        $factory = new DiscordSnowflakeFactory(0, 0);
 
         // The largest sequence value moves the timestamp one millisecond ahead,
-        // and the sequence is asked for the instant of that millisecond, even
-        // though the date-time is in the last millisecond before the clock goes
-        // back one hour.
-        $factory->createFromDateTime($time);
-        $factory->createFromDateTime($time);
+        // to the instant of that millisecond, even though the date-time is in
+        // the last millisecond before the clock goes back one hour.
+        $this->assertSame('1793516399.999', $factory->createFromDateTime($time)->getDateTime()->format('U.v'));
+        $this->assertSame('1793516400.000', $factory->createFromDateTime($time)->getDateTime()->format('U.v'));
+    }
 
-        $this->assertSame('1793516399.999', $asked[0]?->format('U.v'));
-        $this->assertSame('1793516400.000', $asked[1]?->format('U.v'));
+    public function testCreateReadsTheSystemTime(): void
+    {
+        ReplacedFunctions::returns('microtime', 1664127132.345678);
+        ReplacedFunctions::returns('random_int', 7);
+
+        $snowflake = (new DiscordSnowflakeFactory(0, 0))->create();
+
+        $this->assertSame(1664127132345 - Epoch::Discord->value << 22 | 7, $snowflake->toInteger());
+        $this->assertSame('2022-09-25 17:32:12.345000', $snowflake->getDateTime()->format('Y-m-d H:i:s.u'));
+    }
+
+    public function testCreateAndCreateFromDateTimeCountOneSequence(): void
+    {
+        $milliseconds = 1664127132345 - Epoch::Discord->value;
+        ReplacedFunctions::returns('microtime', 1664127132.345);
+        ReplacedFunctions::returns('random_int', 7);
+        $factory = new DiscordSnowflakeFactory(0, 0);
+
+        $this->assertSame($milliseconds << 22 | 7, $factory->create()->toInteger());
+        $this->assertSame(
+            $milliseconds << 22 | 8,
+            $factory->createFromDateTime(new DateTimeImmutable('2022-09-25 17:32:12.345'))->toInteger(),
+        );
+        $this->assertSame($milliseconds << 22 | 9, $factory->create()->toInteger());
+    }
+
+    public function testEachFactoryCountsItsOwnSequence(): void
+    {
+        $milliseconds = 1664127132345 - Epoch::Discord->value;
+        ReplacedFunctions::returns('microtime', 1664127132.345);
+        ReplacedFunctions::returns('random_int', 7, 100);
+        $first = new DiscordSnowflakeFactory(0, 0);
+        $second = new DiscordSnowflakeFactory(0, 0);
+
+        $this->assertSame($milliseconds << 22 | 7, $first->create()->toInteger());
+        $this->assertSame($milliseconds << 22 | 100, $second->create()->toInteger());
+        $this->assertSame($milliseconds << 22 | 8, $first->create()->toInteger());
+        $this->assertSame($milliseconds << 22 | 101, $second->create()->toInteger());
+    }
+
+    public function testCreateAtTheLatestTime(): void
+    {
+        ReplacedFunctions::returns('microtime', 5818116911.103);
+        ReplacedFunctions::returns('random_int', 0);
+
+        $snowflake = (new DiscordSnowflakeFactory(0, 0))->create();
+
+        $this->assertSame('5818116911.103', $snowflake->getDateTime()->format('U.v'));
+    }
+
+    public function testCreateThrowsWhenTheSystemTimeIsBeforeTheEpoch(): void
+    {
+        ReplacedFunctions::returns('microtime', 1420070399.999);
+        $factory = new DiscordSnowflakeFactory(0, 0);
+
+        $this->expectException(TimeSourceFailure::class);
+        $this->expectExceptionMessage(
+            'The current time is before 2015-01-01T00:00:00.000+00:00, the first time the factory can use',
+        );
+
+        $factory->create();
+    }
+
+    public function testCreateThrowsWhenTheSystemTimeIsAfterTheLatestTime(): void
+    {
+        ReplacedFunctions::returns('microtime', 5818116911.104);
+        $factory = new DiscordSnowflakeFactory(0, 0);
+
+        $this->expectException(TimeSourceFailure::class);
+        $this->expectExceptionMessage(
+            'The current time is after 2154-05-15T07:35:11.103+00:00, the last time the factory can use',
+        );
+
+        $factory->create();
+    }
+
+    public function testCreateThrowsWhenTheRandomSourceFails(): void
+    {
+        $failure = new RandomException('No random numbers');
+        ReplacedFunctions::throws('random_int', $failure);
+        $factory = new DiscordSnowflakeFactory(0, 0);
+
+        try {
+            $factory->create();
+            $this->fail('Expected the random source to fail');
+        } catch (RandomSourceFailure $exception) {
+            $this->assertSame('Unable to get a random number from the system', $exception->getMessage());
+            $this->assertSame($failure, $exception->getPrevious());
+        }
+    }
+
+    public function testCreateWithoutMicrotime(): void
+    {
+        ReplacedFunctions::remove('microtime');
+        $factory = new DiscordSnowflakeFactory(0, 0);
+
+        // The factory was made when the function did not exist, so it does not
+        // call it.
+        ReplacedFunctions::replace('microtime', static fn (): never => throw new LogicException('Unexpected call'));
+
+        $before = new DateTimeImmutable('-1 second');
+        $dateTime = $factory->create()->getDateTime();
+        $after = new DateTimeImmutable('+1 second');
+
+        $this->assertGreaterThan($before, $dateTime);
+        $this->assertLessThan($after, $dateTime);
+    }
+
+    public function testCreateFromDateTimeAtTheEpoch(): void
+    {
+        ReplacedFunctions::returns('random_int', 3);
+        $factory = new DiscordSnowflakeFactory(0, 0);
+
+        $snowflake = $factory->createFromDateTime(new DateTimeImmutable(Epoch::Discord->toIso8601()));
+
+        $this->assertSame(3, $snowflake->toInteger());
     }
 }

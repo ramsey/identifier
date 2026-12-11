@@ -5,21 +5,21 @@ declare(strict_types=1);
 namespace Ramsey\Test\Identifier\Snowflake;
 
 use DateTimeImmutable;
-use DateTimeInterface;
 use DateTimeZone;
+use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Service\Clock\ClockSequence;
-use Ramsey\Identifier\Service\Clock\FrozenClock;
-use Ramsey\Identifier\Service\Clock\FrozenClockSequence;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Snowflake\GenericSnowflake;
 use Ramsey\Identifier\Snowflake\GenericSnowflakeFactory;
 use Ramsey\Identifier\Snowflake\Internal\Time;
+use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
+use Random\RandomException;
 
-use function array_map;
-use function count;
+use function serialize;
 use function sprintf;
 
 use const PHP_INT_MAX;
@@ -45,16 +45,12 @@ class GenericSnowflakeFactoryTest extends TestCase
 
     public function testCreateWithFactoryDeterministicValues(): void
     {
-        $factory = new GenericSnowflakeFactory(
-            0,
-            0,
-            new FrozenClock(new DateTimeImmutable('1970-01-01 00:00:00.000')),
-            new FrozenClockSequence(0),
-        );
+        ReplacedFunctions::returns('microtime', 946684800.000);
+        ReplacedFunctions::returns('random_int', 0);
+        $factory = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET);
 
         $snowflake = $factory->create();
 
-        $this->assertInstanceOf(GenericSnowflake::class, $snowflake);
         $this->assertSame('0000000000000000', $snowflake->toHexadecimal());
         $this->assertSame('0', $snowflake->toString());
         $this->assertSame("\x00\x00\x00\x00\x00\x00\x00\x00", $snowflake->toBytes());
@@ -64,11 +60,8 @@ class GenericSnowflakeFactoryTest extends TestCase
     public function testCreateFromDateTime(): void
     {
         $dateTime = new DateTimeImmutable('2022-09-25 17:32:12.345678');
-        $factory = new GenericSnowflakeFactory(
-            1,
-            self::EPOCH_OFFSET,
-            sequence: new FrozenClockSequence(1),
-        );
+        ReplacedFunctions::returns('random_int', 1);
+        $factory = new GenericSnowflakeFactory(1, self::EPOCH_OFFSET);
         $snowflake = $factory->createFromDateTime($dateTime);
 
         $this->assertInstanceOf(GenericSnowflake::class, $snowflake);
@@ -307,7 +300,8 @@ class GenericSnowflakeFactoryTest extends TestCase
 
     public function testCreateFromDateTimeForOutOfBoundsDateTime(): void
     {
-        $factory = new GenericSnowflakeFactory(0x3ff, self::EPOCH_OFFSET, sequence: new FrozenClockSequence(0xfff));
+        ReplacedFunctions::returns('random_int', 0xfff);
+        $factory = new GenericSnowflakeFactory(0x3ff, self::EPOCH_OFFSET);
 
         $this->expectException(InvalidArgument::class);
         $this->expectExceptionMessage(
@@ -377,7 +371,8 @@ class GenericSnowflakeFactoryTest extends TestCase
 
     public function testCreateFromDateTimeWithMaxValuesReturnsMaxIdentifier(): void
     {
-        $factory = new GenericSnowflakeFactory(0x3ff, self::EPOCH_OFFSET, sequence: new FrozenClockSequence(0xfff));
+        ReplacedFunctions::returns('random_int', 0xfff);
+        $factory = new GenericSnowflakeFactory(0x3ff, self::EPOCH_OFFSET);
         $snowflake = $factory->createFromDateTime(new DateTimeImmutable('2139-05-15 07:35:11.103'));
 
         $this->assertSame('18446744073709551615', $snowflake->toInteger());
@@ -446,9 +441,10 @@ class GenericSnowflakeFactoryTest extends TestCase
 
     public function testConstructorRollsOverNodeId(): void
     {
-        $clock = new FrozenClock(new DateTimeImmutable('2024-01-01 00:00:00'));
-        $rolledOver = new GenericSnowflakeFactory(0x0400, self::EPOCH_OFFSET, $clock, new FrozenClockSequence(0));
-        $zero = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET, $clock, new FrozenClockSequence(0));
+        ReplacedFunctions::returns('microtime', 1704067200.0);
+        ReplacedFunctions::returns('random_int', 0);
+        $rolledOver = new GenericSnowflakeFactory(0x0400, self::EPOCH_OFFSET);
+        $zero = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET);
 
         $this->assertSame($zero->create()->toString(), $rolledOver->create()->toString());
     }
@@ -511,21 +507,9 @@ class GenericSnowflakeFactoryTest extends TestCase
         $twoLater = new DateTimeImmutable('2022-09-25 17:32:12.347');
         $milliseconds = 1664127132345 - self::EPOCH_OFFSET;
 
-        /** @var list<DateTimeInterface | null> $asked */
-        $asked = [];
-        $sequence = $this->mockery(ClockSequence::class);
-        $sequence
-            ->expects('next')
-            ->times(5)
-            ->andReturnUsing(
-                function (?string $state, ?DateTimeInterface $dateTime) use (&$asked): int {
-                    $asked[] = $dateTime;
-
-                    return [0x0fff, 3, 4, 5, 6][count($asked) - 1];
-                },
-            );
-
-        $factory = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET, sequence: $sequence);
+        // Each millisecond begins its sequence at a random number.
+        ReplacedFunctions::returns('random_int', 0x0fff, 3, 9);
+        $factory = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET);
 
         // The largest sequence value moves the timestamp one millisecond ahead
         // for the Snowflakes that follow.
@@ -536,74 +520,183 @@ class GenericSnowflakeFactoryTest extends TestCase
         $this->assertSame($milliseconds + 1 << 22 | 4, $factory->createFromDateTime($oneLater)->toInteger());
 
         // The time has passed the timestamp.
-        $this->assertSame($milliseconds + 2 << 22 | 5, $factory->createFromDateTime($twoLater)->toInteger());
+        $this->assertSame($milliseconds + 2 << 22 | 9, $factory->createFromDateTime($twoLater)->toInteger());
 
         // A time earlier than the one before it is used as given.
-        $this->assertSame($milliseconds + 1 << 22 | 6, $factory->createFromDateTime($oneLater)->toInteger());
-
-        // The sequence is asked for the millisecond of each timestamp.
-        $this->assertSame($time, $asked[0]);
-        $this->assertSame(
-            ['12.345', '12.346', '12.346', '12.347', '12.346'],
-            array_map(static fn (?DateTimeInterface $dateTime): ?string => $dateTime?->format('s.v'), $asked),
-        );
-        $this->assertSame($oneLater, $asked[2]);
-        $this->assertSame($twoLater, $asked[3]);
-        $this->assertSame($oneLater, $asked[4]);
+        $this->assertSame($milliseconds + 1 << 22 | 5, $factory->createFromDateTime($oneLater)->toInteger());
     }
 
-    public function testCreateFromDateTimeUsesOnlyTheBitsOfTheSequenceValue(): void
+    public function testCreateFromDateTimeReturnsTheSequenceToZeroAfterItsLargestValue(): void
     {
-        $dateTime = new DateTimeImmutable('2022-09-25 17:32:12.345');
-        $expected = new GenericSnowflakeFactory(0, 0, sequence: new FrozenClockSequence(3));
-        $factory = new GenericSnowflakeFactory(0, 0, sequence: new FrozenClockSequence(0x1003));
+        $time = new DateTimeImmutable('2022-09-25 17:32:12.345');
+        $later = new DateTimeImmutable('2022-09-25 17:32:12.350');
+        $milliseconds = 1664127132345 - self::EPOCH_OFFSET;
 
-        $this->assertSame(
-            $expected->createFromDateTime($dateTime)->toInteger(),
-            $factory->createFromDateTime($dateTime)->toInteger(),
-        );
+        ReplacedFunctions::returns('random_int', 0x0fff, 20);
+        $factory = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET);
+
+        $this->assertSame($milliseconds << 22 | 0x0fff, $factory->createFromDateTime($time)->toInteger());
+        $this->assertSame($milliseconds + 5 << 22 | 20, $factory->createFromDateTime($later)->toInteger());
+
+        // The time went backward to a millisecond that has had its largest
+        // sequence value.
+        $this->assertSame($milliseconds << 22 | 0, $factory->createFromDateTime($time)->toInteger());
+        $this->assertSame($milliseconds << 22 | 1, $factory->createFromDateTime($time)->toInteger());
     }
 
-    public function testCreateFromDateTimeRefusesATimestampPastTheLatestMillisecond(): void
+    public function testCreateFromDateTimeThrowsWhenTheTimestampMustMovePastTheLatestMillisecond(): void
     {
-        $latest = new DateTimeImmutable('2109-05-15 07:35:11.103');
-        $factory = new GenericSnowflakeFactory(0, 0, sequence: new FrozenClockSequence(0x0fff));
+        $latest = new DateTimeImmutable('2139-05-15 07:35:11.103');
+        ReplacedFunctions::returns('random_int', 0x0fff);
+        $factory = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET);
         $factory->createFromDateTime($latest);
 
-        $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage('Invalid Snowflake');
+        $this->expectException(TimeSourceFailure::class);
+        $this->expectExceptionMessage(
+            'The timestamp cannot move past the latest time a Snowflake of this kind can have',
+        );
 
         $factory->createFromDateTime($latest);
     }
 
-    public function testCreateFromDateTimeAsksTheSequenceForTheInstantOfTheTimestampWhenTheClockGoesBack(): void
+    public function testCreateFromDateTimeMovesTheTimestampAheadWhenTheClockGoesBack(): void
     {
         $time = new DateTimeImmutable('2026-11-01 01:59:59.999', new DateTimeZone('America/Chicago'));
-
-        /** @var list<DateTimeInterface | null> $asked */
-        $asked = [];
-        $sequence = $this->mockery(ClockSequence::class);
-        $sequence
-            ->expects('next')
-            ->times(2)
-            ->andReturnUsing(
-                function (?string $state, ?DateTimeInterface $dateTime) use (&$asked): int {
-                    $asked[] = $dateTime;
-
-                    return [0x0fff, 3][count($asked) - 1];
-                },
-            );
-
-        $factory = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET, sequence: $sequence);
+        ReplacedFunctions::returns('random_int', 0x0fff, 3);
+        $factory = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET);
 
         // The largest sequence value moves the timestamp one millisecond ahead,
-        // and the sequence is asked for the instant of that millisecond, even
-        // though the date-time is in the last millisecond before the clock goes
-        // back one hour.
-        $factory->createFromDateTime($time);
-        $factory->createFromDateTime($time);
+        // to the instant of that millisecond, even though the date-time is in
+        // the last millisecond before the clock goes back one hour.
+        $this->assertSame('1793516399.999', $factory->createFromDateTime($time)->getDateTime()->format('U.v'));
+        $this->assertSame('1793516400.000', $factory->createFromDateTime($time)->getDateTime()->format('U.v'));
+    }
 
-        $this->assertSame('1793516399.999', $asked[0]?->format('U.v'));
-        $this->assertSame('1793516400.000', $asked[1]?->format('U.v'));
+    public function testCreateReadsTheSystemTime(): void
+    {
+        ReplacedFunctions::returns('microtime', 1664127132.345678);
+        ReplacedFunctions::returns('random_int', 7);
+
+        $snowflake = (new GenericSnowflakeFactory(0, self::EPOCH_OFFSET))->create();
+
+        $this->assertSame(1664127132345 - self::EPOCH_OFFSET << 22 | 7, $snowflake->toInteger());
+        $this->assertSame('2022-09-25 17:32:12.345000', $snowflake->getDateTime()->format('Y-m-d H:i:s.u'));
+    }
+
+    public function testCreateAndCreateFromDateTimeCountOneSequence(): void
+    {
+        $milliseconds = 1664127132345 - self::EPOCH_OFFSET;
+        ReplacedFunctions::returns('microtime', 1664127132.345);
+        ReplacedFunctions::returns('random_int', 7);
+        $factory = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET);
+
+        $this->assertSame($milliseconds << 22 | 7, $factory->create()->toInteger());
+        $this->assertSame(
+            $milliseconds << 22 | 8,
+            $factory->createFromDateTime(new DateTimeImmutable('2022-09-25 17:32:12.345'))->toInteger(),
+        );
+        $this->assertSame($milliseconds << 22 | 9, $factory->create()->toInteger());
+    }
+
+    public function testEachFactoryCountsItsOwnSequence(): void
+    {
+        $milliseconds = 1664127132345 - self::EPOCH_OFFSET;
+        ReplacedFunctions::returns('microtime', 1664127132.345);
+        ReplacedFunctions::returns('random_int', 7, 100);
+        $first = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET);
+        $second = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET);
+
+        $this->assertSame($milliseconds << 22 | 7, $first->create()->toInteger());
+        $this->assertSame($milliseconds << 22 | 100, $second->create()->toInteger());
+        $this->assertSame($milliseconds << 22 | 8, $first->create()->toInteger());
+        $this->assertSame($milliseconds << 22 | 101, $second->create()->toInteger());
+    }
+
+    public function testCreateAtTheLatestTime(): void
+    {
+        ReplacedFunctions::returns('microtime', 5344731311.103);
+        ReplacedFunctions::returns('random_int', 0);
+
+        $snowflake = (new GenericSnowflakeFactory(0, self::EPOCH_OFFSET))->create();
+
+        $this->assertSame('5344731311.103', $snowflake->getDateTime()->format('U.v'));
+    }
+
+    public function testCreateThrowsWhenTheSystemTimeIsBeforeTheEpoch(): void
+    {
+        ReplacedFunctions::returns('microtime', 946684799.999);
+        $factory = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET);
+
+        $this->expectException(TimeSourceFailure::class);
+        $this->expectExceptionMessage(
+            'The current time is before 2000-01-01T00:00:00.000+00:00, the first time the factory can use',
+        );
+
+        $factory->create();
+    }
+
+    public function testCreateThrowsWhenTheSystemTimeIsAfterTheLatestTime(): void
+    {
+        ReplacedFunctions::returns('microtime', 5344731311.104);
+        $factory = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET);
+
+        $this->expectException(TimeSourceFailure::class);
+        $this->expectExceptionMessage(
+            'The current time is after 2139-05-15T07:35:11.103+00:00, the last time the factory can use',
+        );
+
+        $factory->create();
+    }
+
+    public function testCreateThrowsWhenTheRandomSourceFails(): void
+    {
+        $failure = new RandomException('No random numbers');
+        ReplacedFunctions::throws('random_int', $failure);
+        $factory = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET);
+
+        try {
+            $factory->create();
+            $this->fail('Expected the random source to fail');
+        } catch (RandomSourceFailure $exception) {
+            $this->assertSame('Unable to get a random number from the system', $exception->getMessage());
+            $this->assertSame($failure, $exception->getPrevious());
+        }
+    }
+
+    public function testCreateWithoutMicrotime(): void
+    {
+        ReplacedFunctions::remove('microtime');
+        $factory = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET);
+
+        // The factory was made when the function did not exist, so it does not
+        // call it.
+        ReplacedFunctions::replace('microtime', static fn (): never => throw new LogicException('Unexpected call'));
+
+        $before = new DateTimeImmutable('-1 second');
+        $dateTime = $factory->create()->getDateTime();
+        $after = new DateTimeImmutable('+1 second');
+
+        $this->assertGreaterThan($before, $dateTime);
+        $this->assertLessThan($after, $dateTime);
+    }
+
+    public function testASnowflakeHoldsAnIntegerWhenItsValueFitsOne(): void
+    {
+        $serialized = 'O:44:"Ramsey\\Identifier\\Snowflake\\GenericSnowflake":2:{s:9:"snowflake";%s;'
+            . 's:11:"epochOffset";i:946684800000;}';
+
+        ReplacedFunctions::returns('microtime', 946684800.0);
+        ReplacedFunctions::returns('random_int', 0, 0x0fff);
+        $factory = new GenericSnowflakeFactory(0, self::EPOCH_OFFSET);
+
+        $this->assertSame(sprintf($serialized, 'i:0'), serialize($factory->create()));
+        $this->assertSame(
+            sprintf($serialized, 'i:0'),
+            serialize($factory->createFromBytes("\x00\x00\x00\x00\x00\x00\x00\x00")),
+        );
+        $this->assertSame(
+            sprintf($serialized, 's:20:"18446744073705361407"'),
+            serialize($factory->createFromDateTime(new DateTimeImmutable('2139-05-15 07:35:11.103'))),
+        );
     }
 }
