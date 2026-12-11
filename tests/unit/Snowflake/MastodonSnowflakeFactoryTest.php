@@ -4,24 +4,23 @@ declare(strict_types=1);
 
 namespace Ramsey\Test\Identifier\Snowflake;
 
+use Brick\Math\BigInteger;
 use DateTimeImmutable;
+use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Service\BytesGenerator\FixedBytesGenerator;
-use Ramsey\Identifier\Service\Clock\FrozenClock;
-use Ramsey\Identifier\Service\Hash\FixedHash;
-use Ramsey\Identifier\Service\Sequence\FrozenSequence;
+use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Snowflake\MastodonSnowflakeFactory;
+use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
+use Random\RandomException;
 
+use function bin2hex;
 use function md5;
 use function sprintf;
 use function str_repeat;
 use function unpack;
-
-use const PHP_INT_MAX;
-use const PHP_INT_MIN;
 
 class MastodonSnowflakeFactoryTest extends TestCase
 {
@@ -34,38 +33,35 @@ class MastodonSnowflakeFactoryTest extends TestCase
 
     public function testCreateWithFactoryDeterministicValues(): void
     {
-        $factory = new MastodonSnowflakeFactory(
-            clock: new FrozenClock(new DateTimeImmutable('1970-01-01T00:00:00.000+00:00')),
-            sequence: new FrozenSequence(0),
-            bytesGenerator: new FixedBytesGenerator("\x00"),
-        );
+        ReplacedFunctions::returns('microtime', 0.0);
+        ReplacedFunctions::returns('random_bytes', str_repeat("\x00", 16));
+        $factory = new MastodonSnowflakeFactory();
 
         $snowflake = $factory->create();
 
-        // The "de" (i.e., 222) value is a result of the hashing algorithm used.
-        // This is what is evaluated:
+        // The "e3" (i.e., 227) value is a result of the hashing algorithm used,
+        // with 5 added to it for the first Snowflake of the factory. This is
+        // what is evaluated:
         //
-        //     unpack('n', substr(md5(null . '00000000000000000000000000000000' . 0, true), 0, 2))[1]
+        //     unpack('n', substr(md5(null . '00000000000000000000000000000000' . 0, true), 0, 2))[1] + 5
         //
-        // This evaluates to 222, or "de" (hexadecimal).
-        $this->assertSame('00000000000000de', $snowflake->toHexadecimal());
-        $this->assertSame('222', $snowflake->toString());
-        $this->assertSame("\x00\x00\x00\x00\x00\x00\x00\xde", $snowflake->toBytes());
-        $this->assertSame(222, $snowflake->toInteger());
+        // This evaluates to 227, or "e3" (hexadecimal).
+        $this->assertSame('00000000000000e3', $snowflake->toHexadecimal());
+        $this->assertSame('227', $snowflake->toString());
+        $this->assertSame("\x00\x00\x00\x00\x00\x00\x00\xe3", $snowflake->toBytes());
+        $this->assertSame(227, $snowflake->toInteger());
     }
 
     public function testCreateFromDateTime(): void
     {
         $dateTime = new DateTimeImmutable('2022-09-25 17:32:12.345678');
-        $factory = new MastodonSnowflakeFactory(
-            sequence: new FrozenSequence(1),
-            bytesGenerator: new FixedBytesGenerator("\x00"),
-        );
+        ReplacedFunctions::returns('random_bytes', str_repeat("\x00", 16));
+        $factory = new MastodonSnowflakeFactory();
         $snowflake = $factory->createFromDateTime($dateTime);
 
         $this->assertNotSame($dateTime, $snowflake->getDateTime());
         $this->assertSame('2022-09-25 17:32:12.345000', $snowflake->getDateTime()->format('Y-m-d H:i:s.u'));
-        $this->assertSame('018375b4e2b99a3b', $snowflake->toHexadecimal());
+        $this->assertSame('018375b4e2b99a3f', $snowflake->toHexadecimal());
     }
 
     public function testCreateFromStringRefusesLeadingZero(): void
@@ -276,77 +272,191 @@ class MastodonSnowflakeFactoryTest extends TestCase
         $factory->createFromDateTime(new DateTimeImmutable('@281474976710.656'));
     }
 
-    public function testCreateFromDateTimeWithMaxValuesReturnsMaxIdentifier(): void
+    public function testCreateFromDateTimeAtTheLatestMillisecond(): void
     {
-        $factory = new MastodonSnowflakeFactory(
-            sequence: new FrozenSequence(0x10000),
-            hash: new FixedHash('ffffffffffffffffffffffffffffffff'),
-        );
+        ReplacedFunctions::returns('random_bytes', str_repeat('a', 16));
+        $factory = new MastodonSnowflakeFactory('statuses');
 
         $snowflake = $factory->createFromDateTime(new DateTimeImmutable('@281474976710.655'));
 
-        $this->assertSame('18446744073709551615', $snowflake->toInteger());
+        // The timestamp fills the highest 48 bits, so the value is greater
+        // than PHP_INT_MAX, and the hash is of its unsigned value.
+        $tail = self::sequenceBase('statuses', 'a', '18446744073709486080') + 5 & 0xffff;
+
+        $this->assertSame(sprintf('ffffffffffff%04x', $tail), $snowflake->toHexadecimal());
+        $this->assertSame((string) BigInteger::fromBase('ffffffffffff0000', 16)->plus($tail), $snowflake->toInteger());
+        $this->assertSame('281474976710.655', $snowflake->getDateTime()->format('U.v'));
     }
 
-    public function testDefaultSequenceStepsByFiveFromZero(): void
+    public function testTheSequenceGoesUpByFiveForEachSnowflake(): void
     {
-        $factory = new MastodonSnowflakeFactory(
-            tableName: 'statuses',
-            clock: new FrozenClock(new DateTimeImmutable('2024-01-01 00:00:00')),
-            bytesGenerator: new FixedBytesGenerator('a'),
-        );
+        ReplacedFunctions::returns('microtime', 1704067200.0);
+        ReplacedFunctions::returns('random_bytes', str_repeat('a', 16));
+        $factory = new MastodonSnowflakeFactory('statuses');
 
         $first = (int) $factory->create()->toInteger();
         $second = (int) $factory->create()->toInteger();
 
-        $data = 'statuses' . str_repeat('61', 16) . ($first & ~0xffff);
+        // The sequence is not that of one millisecond: it goes on when the
+        // time changes.
+        $third = (int) $factory->createFromDateTime(new DateTimeImmutable('2024-01-01 00:00:00.001'))->toInteger();
 
-        /** @var array{1: int} $base */
-        $base = unpack('n', md5($data, true));
+        $this->assertSame(1704067200000, $first >> 16);
+        $this->assertSame(1704067200000, $second >> 16);
+        $this->assertSame(1704067200001, $third >> 16);
 
-        $this->assertSame($base[1] + 5 & 0xffff, $first & 0xffff);
-        $this->assertSame($base[1] + 10 & 0xffff, $second & 0xffff);
+        $base = self::sequenceBase('statuses', 'a', (string) (1704067200000 << 16));
+        $nextBase = self::sequenceBase('statuses', 'a', (string) (1704067200001 << 16));
+
+        $this->assertSame($base + 5 & 0xffff, $first & 0xffff);
+        $this->assertSame($base + 10 & 0xffff, $second & 0xffff);
+        $this->assertSame($nextBase + 15 & 0xffff, $third & 0xffff);
     }
 
-    #[TestWith([5, 4])]
-    #[TestWith(['5', 4])]
-    #[TestWith(['0', 65535])]
-    #[TestWith(['-1', 65534])]
-    #[TestWith([PHP_INT_MAX, 65534])]
-    #[TestWith([PHP_INT_MIN, 65535])]
-    #[TestWith(['9223372036854775807', 65534])]
-    #[TestWith(['-9223372036854775808', 65535])]
-    public function testCreateFromDateTimeAcceptsSequenceValuesThatFitAnInteger(int | string $value, int $tail): void
+    public function testTheSequenceStaysWithinSixteenBits(): void
     {
-        $factory = new MastodonSnowflakeFactory(
-            sequence: new FrozenSequence($value),
-            hash: new FixedHash('ffffffffffffffffffffffffffffffff'),
+        ReplacedFunctions::returns('random_bytes', str_repeat('a', 16));
+        $factory = new MastodonSnowflakeFactory();
+        $dateTime = new DateTimeImmutable('@0');
+        $base = self::sequenceBase(null, 'a', '0');
+
+        // The sequence is 65,535 after 13,107 Snowflakes.
+        for ($i = 0; $i < 13106; $i++) {
+            $factory->createFromDateTime($dateTime);
+        }
+
+        $this->assertSame($base + 65535 & 0xffff, $factory->createFromDateTime($dateTime)->toInteger());
+
+        // It is 65,540 less 65,536 for the one that follows.
+        $this->assertSame($base + 4 & 0xffff, $factory->createFromDateTime($dateTime)->toInteger());
+        $this->assertSame($base + 9 & 0xffff, $factory->createFromDateTime($dateTime)->toInteger());
+    }
+
+    public function testEachFactoryCountsItsOwnSequence(): void
+    {
+        ReplacedFunctions::returns('random_bytes', str_repeat('a', 16));
+        $first = new MastodonSnowflakeFactory();
+        $second = new MastodonSnowflakeFactory();
+        $dateTime = new DateTimeImmutable('@0');
+        $base = self::sequenceBase(null, 'a', '0');
+
+        $this->assertSame($base + 5 & 0xffff, $first->createFromDateTime($dateTime)->toInteger());
+        $this->assertSame($base + 10 & 0xffff, $first->createFromDateTime($dateTime)->toInteger());
+        $this->assertSame($base + 5 & 0xffff, $second->createFromDateTime($dateTime)->toInteger());
+    }
+
+    public function testTheHashIsOfTheTableNameTheRandomBytesAndTheTimestamp(): void
+    {
+        $requests = [];
+        ReplacedFunctions::replace('random_bytes', static function (int $length) use (&$requests): string {
+            $requests[] = $length;
+
+            return "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\xff";
+        });
+        $dateTime = new DateTimeImmutable('2022-09-25 17:32:12.345');
+        $data = '000102030405060708090a0b0c0d0eff' . (1664127132345 << 16);
+
+        /** @var array{1: int} $withTable */
+        $withTable = unpack('n', md5('statuses' . $data, true));
+
+        /** @var array{1: int} $withoutTable */
+        $withoutTable = unpack('n', md5($data, true));
+
+        $this->assertSame(
+            1664127132345 << 16 | $withTable[1] + 5 & 0xffff,
+            (new MastodonSnowflakeFactory('statuses'))->createFromDateTime($dateTime)->toInteger(),
+        );
+        $this->assertSame(
+            1664127132345 << 16 | $withoutTable[1] + 5 & 0xffff,
+            (new MastodonSnowflakeFactory())->createFromDateTime($dateTime)->toInteger(),
+        );
+        $this->assertSame([16, 16], $requests);
+    }
+
+    public function testCreateAtTheLatestTime(): void
+    {
+        ReplacedFunctions::returns('microtime', 281474976710.655);
+
+        $snowflake = (new MastodonSnowflakeFactory())->create();
+
+        $this->assertSame('281474976710.655', $snowflake->getDateTime()->format('U.v'));
+    }
+
+    public function testCreateThrowsWhenTheSystemTimeIsBeforeTheEpoch(): void
+    {
+        ReplacedFunctions::returns('microtime', -0.001);
+        $factory = new MastodonSnowflakeFactory();
+
+        $this->expectException(TimeSourceFailure::class);
+        $this->expectExceptionMessage(
+            'The current time is before 1970-01-01T00:00:00.000+00:00, the first time the factory can use',
         );
 
-        $this->assertSame($tail, $factory->createFromDateTime(new DateTimeImmutable('@0'))->toInteger());
+        $factory->create();
     }
 
-    #[TestWith(['abc'])]
-    #[TestWith([''])]
-    #[TestWith(['1.5'])]
-    #[TestWith([' 12'])]
-    #[TestWith(['12 '])]
-    #[TestWith(['007'])]
-    #[TestWith(['-0'])]
-    #[TestWith(['0x10'])]
-    #[TestWith(['1e5'])]
-    #[TestWith(['9223372036854775808'])]
-    #[TestWith(['-9223372036854775809'])]
-    public function testCreateFromDateTimeRefusesSequenceValuesItCannotUse(string $value): void
+    public function testCreateThrowsWhenTheSystemTimeIsAfterTheLatestTime(): void
     {
-        $factory = new MastodonSnowflakeFactory(sequence: new FrozenSequence($value));
+        ReplacedFunctions::returns('microtime', 281474976710.656);
+        $factory = new MastodonSnowflakeFactory();
 
-        $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf(
-            'The sequence must return an integer or a decimal string that fits in one; received "%s"',
-            $value,
-        ));
+        $this->expectException(TimeSourceFailure::class);
+        $this->expectExceptionMessage(
+            'The current time is after 10889-08-02T05:31:50.655+00:00, the last time the factory can use',
+        );
 
-        $factory->createFromDateTime(new DateTimeImmutable('@0'));
+        $factory->create();
+    }
+
+    public function testCreateThrowsWhenTheRandomSourceFails(): void
+    {
+        $failure = new RandomException('No random bytes');
+        ReplacedFunctions::throws('random_bytes', $failure);
+        $factory = new MastodonSnowflakeFactory();
+
+        try {
+            $factory->create();
+            $this->fail('Expected the random source to fail');
+        } catch (RandomSourceFailure $exception) {
+            $this->assertSame('Unable to get random bytes from the system', $exception->getMessage());
+            $this->assertSame($failure, $exception->getPrevious());
+        }
+
+        // A failure does not use a sequence value.
+        ReplacedFunctions::returns('random_bytes', str_repeat('a', 16));
+        $this->assertSame(
+            self::sequenceBase(null, 'a', '0') + 5 & 0xffff,
+            $factory->createFromDateTime(new DateTimeImmutable('@0'))->toInteger(),
+        );
+    }
+
+    public function testCreateWithoutMicrotime(): void
+    {
+        ReplacedFunctions::remove('microtime');
+        $factory = new MastodonSnowflakeFactory();
+
+        // The factory was made when the function did not exist, so it does not
+        // call it.
+        ReplacedFunctions::replace('microtime', static fn (): never => throw new LogicException('Unexpected call'));
+
+        $before = new DateTimeImmutable('-1 second');
+        $dateTime = $factory->create()->getDateTime();
+        $after = new DateTimeImmutable('+1 second');
+
+        $this->assertGreaterThan($before, $dateTime);
+        $this->assertLessThan($after, $dateTime);
+    }
+
+    /**
+     * Returns the first two bytes, as an integer, of the hash a factory makes
+     * for a table name, 16 random bytes that are all the same, and the decimal
+     * digits of a timestamp moved left by 16 bits
+     */
+    private static function sequenceBase(?string $tableName, string $byte, string $timestamp): int
+    {
+        /** @var array{1: int} $base */
+        $base = unpack('n', md5($tableName . str_repeat(bin2hex($byte), 16) . $timestamp, true));
+
+        return $base[1];
     }
 }
