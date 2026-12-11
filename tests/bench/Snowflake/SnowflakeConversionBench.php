@@ -11,6 +11,7 @@ use PhpBench\Attributes\ParamProviders;
 use PhpBench\Attributes\Revs;
 use PhpBench\Attributes\Warmup;
 use Ramsey\Bench\Identifier\Support\Fixtures;
+use Ramsey\Identifier\Snowflake;
 use Ramsey\Identifier\Snowflake\DiscordSnowflake;
 
 use function json_encode;
@@ -31,7 +32,7 @@ use function unserialize;
 #[Warmup(2000)]
 final class SnowflakeConversionBench
 {
-    private DiscordSnowflake $snowflake;
+    private Snowflake $snowflake;
     private DiscordSnowflake $equal;
     private DiscordSnowflake $greater;
     private string $serialized;

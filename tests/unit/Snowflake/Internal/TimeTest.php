@@ -9,9 +9,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Snowflake\Epoch;
-use Ramsey\Identifier\Snowflake\GenericSnowflake;
+use Ramsey\Identifier\Snowflake\Internal\Integer64;
 use Ramsey\Identifier\Snowflake\Internal\Time;
-use Ramsey\Identifier\Snowflake\TwitterSnowflakeFactory;
 use Ramsey\Test\Identifier\TestCase;
 
 use const PHP_INT_MAX;
@@ -22,25 +21,23 @@ class TimeTest extends TestCase
     /**
      * @param numeric-string $snowflake
      */
-    #[DataProvider('getDateTimeForSnowflakeProvider')]
-    public function testGetDateTimeForSnowflake(
+    #[DataProvider('getDateTimeForBitsProvider')]
+    public function testGetDateTimeForBits(
         string $snowflake,
         int $epochOffset,
         int $rightShifts,
         string $expectedTime,
     ): void {
-        $snowflake = (new TwitterSnowflakeFactory(123))->createFromString($snowflake);
-
         $this->assertSame(
             $expectedTime,
-            Time::getDateTimeForSnowflake($snowflake, $epochOffset, $rightShifts)->format('Y-m-d H:i:s.u'),
+            Time::getDateTimeForBits(self::bits($snowflake), $epochOffset, $rightShifts)->format('Y-m-d H:i:s.u'),
         );
     }
 
     /**
      * @return list<array{snowflake: string, epochOffset: int | string, rightShifts: int, expectedTime: string}>
      */
-    public static function getDateTimeForSnowflakeProvider(): array
+    public static function getDateTimeForBitsProvider(): array
     {
         return [
             [
@@ -83,26 +80,22 @@ class TimeTest extends TestCase
     #[TestWith(['9223372036854775808', 22, '292279064-04-23 23:00:31.359'])]
     #[TestWith(['9223372036854775807', 0, '584556019-04-03 14:25:51.614'])]
     #[TestWith(['18446744073709551615', 0, '876833043-11-18 21:38:47.422'])]
-    public function testGetDateTimeForSnowflakeWhenTheSumIsGreaterThanTheLargestNativeInteger(
+    public function testGetDateTimeForBitsWhenTheSumIsGreaterThanTheLargestNativeInteger(
         string $value,
         int $rightShifts,
         string $expected,
     ): void {
-        $snowflake = new GenericSnowflake($value, PHP_INT_MAX);
-
         $this->assertSame(
             $expected,
-            Time::getDateTimeForSnowflake($snowflake, PHP_INT_MAX, $rightShifts)->format('Y-m-d H:i:s.v'),
+            Time::getDateTimeForBits(self::bits($value), PHP_INT_MAX, $rightShifts)->format('Y-m-d H:i:s.v'),
         );
     }
 
-    public function testGetDateTimeForSnowflakeOneMillisecondPastTheLargestNativeInteger(): void
+    public function testGetDateTimeForBitsOneMillisecondPastTheLargestNativeInteger(): void
     {
-        $snowflake = new GenericSnowflake(2, PHP_INT_MAX - 1);
-
         $this->assertSame(
             '9223372036854775.808',
-            Time::getDateTimeForSnowflake($snowflake, PHP_INT_MAX - 1, 0)->format('U.v'),
+            Time::getDateTimeForBits(2, PHP_INT_MAX - 1, 0)->format('U.v'),
         );
     }
 
@@ -110,14 +103,12 @@ class TimeTest extends TestCase
      * @param int<0, max> | numeric-string $value
      */
     #[DataProvider('negativeRightShiftsProvider')]
-    public function testGetDateTimeForSnowflakeThrowsExceptionForNegativeRightShifts(int | string $value): void
+    public function testGetDateTimeForBitsThrowsExceptionForNegativeRightShifts(int | string $value): void
     {
-        $snowflake = new GenericSnowflake($value, 0);
-
         $this->expectException(InvalidArgument::class);
         $this->expectExceptionMessage('The number of right shifts must not be negative; received -1');
 
-        Time::getDateTimeForSnowflake($snowflake, 0, -1);
+        Time::getDateTimeForBits(self::bits($value), 0, -1);
     }
 
     /**
@@ -135,17 +126,15 @@ class TimeTest extends TestCase
      * @param int<0, max> | numeric-string $value
      */
     #[DataProvider('largeRightShiftsProvider')]
-    public function testGetDateTimeForSnowflakeWithLargeRightShifts(
+    public function testGetDateTimeForBitsWithLargeRightShifts(
         int | string $value,
         int $epochOffset,
         int $rightShifts,
         string $expected,
     ): void {
-        $snowflake = new GenericSnowflake($value, $epochOffset);
-
         $this->assertSame(
             $expected,
-            Time::getDateTimeForSnowflake($snowflake, $epochOffset, $rightShifts)->format('Y-m-d H:i:s.v'),
+            Time::getDateTimeForBits(self::bits($value), $epochOffset, $rightShifts)->format('Y-m-d H:i:s.v'),
         );
     }
 
@@ -190,17 +179,15 @@ class TimeTest extends TestCase
     }
 
     #[DataProvider('millisecondsBeforeEpochProvider')]
-    public function testGetDateTimeForSnowflakeBeforeUnixEpoch(int $epochOffset, string $expected): void
+    public function testGetDateTimeForBitsBeforeUnixEpoch(int $epochOffset, string $expected): void
     {
         $this->assertSame(
             $expected,
-            Time::getDateTimeForSnowflake(new GenericSnowflake(0, $epochOffset), $epochOffset, 0)
-                ->format('Y-m-d H:i:s.v'),
+            Time::getDateTimeForBits(0, $epochOffset, 0)->format('Y-m-d H:i:s.v'),
         );
         $this->assertSame(
             $expected,
-            Time::getDateTimeForSnowflake(new GenericSnowflake('0', $epochOffset), $epochOffset, 22)
-                ->format('Y-m-d H:i:s.v'),
+            Time::getDateTimeForBits(0, $epochOffset, 22)->format('Y-m-d H:i:s.v'),
         );
     }
 
@@ -219,23 +206,19 @@ class TimeTest extends TestCase
         ];
     }
 
-    public function testGetDateTimeForSnowflakeReturnsDateTimeForMinimumOffset(): void
+    public function testGetDateTimeForBitsReturnsDateTimeForMinimumOffset(): void
     {
-        $snowflake = new GenericSnowflake(0, PHP_INT_MIN);
-
         $this->assertSame(
             '-292275055-05-16 16:47:04.192',
-            Time::getDateTimeForSnowflake($snowflake, PHP_INT_MIN, 22)->format('Y-m-d H:i:s.v'),
+            Time::getDateTimeForBits(0, PHP_INT_MIN, 22)->format('Y-m-d H:i:s.v'),
         );
     }
 
-    public function testGetDateTimeForSnowflakeReturnsDateTimeForMaximumValueAndOffset(): void
+    public function testGetDateTimeForBitsReturnsDateTimeForMaximumValueAndOffset(): void
     {
-        $snowflake = new GenericSnowflake('18446744073709551615', PHP_INT_MAX);
-
         $this->assertSame(
             '292279133-12-30 14:48:06.910',
-            Time::getDateTimeForSnowflake($snowflake, PHP_INT_MAX, 22)->format('Y-m-d H:i:s.v'),
+            Time::getDateTimeForBits(-1, PHP_INT_MAX, 22)->format('Y-m-d H:i:s.v'),
         );
     }
 
@@ -314,5 +297,74 @@ class TimeTest extends TestCase
     public function testExactLimitsAreTheMillisecondsOfTheirDateTimes(string $dateTime, int $expected): void
     {
         $this->assertSame($expected, Time::getUnixMilliseconds(new DateTimeImmutable($dateTime)));
+    }
+
+    #[TestWith([0, 0, '1970-01-01 00:00:00.000000'])]
+    #[TestWith([1, 0, '1970-01-01 00:00:00.001000'])]
+    #[TestWith([2, 0, '1970-01-01 00:00:00.002000'])]
+    #[TestWith([500, 0, '1970-01-01 00:00:00.500000'])]
+    #[TestWith([999, 0, '1970-01-01 00:00:00.999000'])]
+    #[TestWith([1000, 0, '1970-01-01 00:00:01.000000'])]
+    #[TestWith([1, 999, '1970-01-01 00:00:01.000000'])]
+    #[TestWith([999, 1, '1970-01-01 00:00:01.000000'])]
+    #[TestWith([999, 999, '1970-01-01 00:00:01.998000'])]
+    #[TestWith([1500, 2700, '1970-01-01 00:00:04.200000'])]
+    #[TestWith([1, -1, '1970-01-01 00:00:00.000000'])]
+    #[TestWith([0, -1, '1969-12-31 23:59:59.999000'])]
+    #[TestWith([0, -1000, '1969-12-31 23:59:59.000000'])]
+    #[TestWith([999, -1999, '1969-12-31 23:59:59.000000'])]
+    #[TestWith([1500, -2700, '1969-12-31 23:59:58.800000'])]
+    #[TestWith([PHP_INT_MAX, 0, '292278994-08-17 07:12:55.807000'])]
+    #[TestWith([PHP_INT_MIN, 0, '292278994-08-17 07:12:55.808000'])]
+    #[TestWith([PHP_INT_MIN + 1, 0, '292278994-08-17 07:12:55.809000'])]
+    #[TestWith([-2, 0, '584556019-04-03 14:25:51.614000'])]
+    #[TestWith([-1, 0, '584556019-04-03 14:25:51.615000'])]
+    #[TestWith([-1, 5, '584556019-04-03 14:25:51.620000'])]
+    #[TestWith([-1, 385, '584556019-04-03 14:25:52.000000'])]
+    #[TestWith([-1, PHP_INT_MAX, '876833043-11-18 21:38:47.422000'])]
+    #[TestWith([-1, PHP_INT_MIN, '292278994-08-17 07:12:55.807000'])]
+    #[TestWith([0, PHP_INT_MIN, '-292275055-05-16 16:47:04.192000'])]
+    public function testGetDateTimeForBitsWithNoBitsBelowTheTimestamp(
+        int $bits,
+        int $epochOffset,
+        string $expected,
+    ): void {
+        $this->assertSame($expected, Time::getDateTimeForBits($bits, $epochOffset, 0)->format('Y-m-d H:i:s.u'));
+    }
+
+    #[TestWith([-1, 1, PHP_INT_MAX])]
+    #[TestWith([-1, 2, PHP_INT_MAX >> 1])]
+    #[TestWith([-1, 22, 0x3ffffffffff])]
+    #[TestWith([-1, 62, 3])]
+    #[TestWith([-1, 63, 1])]
+    #[TestWith([-1, 64, 0])]
+    #[TestWith([-1, 65, 0])]
+    #[TestWith([PHP_INT_MIN, 1, 0x4000000000000000])]
+    #[TestWith([PHP_INT_MIN, 63, 1])]
+    #[TestWith([PHP_INT_MAX, 1, 0x3fffffffffffffff])]
+    #[TestWith([PHP_INT_MAX, 62, 1])]
+    #[TestWith([PHP_INT_MAX, 63, 0])]
+    #[TestWith([6, 1, 3])]
+    public function testGetDateTimeForBitsReadsTheTimestampAsAnUnsignedInteger(
+        int $bits,
+        int $rightShifts,
+        int $timestamp,
+    ): void {
+        $this->assertSame(
+            Time::getDateTimeForUnixMilliseconds($timestamp)->format('U.u'),
+            Time::getDateTimeForBits($bits, 0, $rightShifts)->format('U.u'),
+        );
+    }
+
+    /**
+     * Returns the 64 bits of an unsigned integer, which are a negative integer
+     * when the value is greater than PHP_INT_MAX
+     */
+    private static function bits(int | string $value): int
+    {
+        $bits = Integer64::fromDecimal((string) $value);
+        self::assertNotNull($bits);
+
+        return $bits;
     }
 }

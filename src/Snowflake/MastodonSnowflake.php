@@ -80,12 +80,13 @@ final readonly class MastodonSnowflake implements Snowflake
      */
     public function __construct(int | string $snowflake)
     {
-        $this->snowflake = new GenericSnowflake($snowflake, Epoch::Mastodon);
+        $this->bits = self::readBits($snowflake);
+        $this->snowflake = $snowflake;
     }
 
     #[Override]
     public function getDateTime(): DateTimeImmutable
     {
-        return Time::getDateTimeForSnowflake($this, Epoch::Mastodon->value, self::TIMESTAMP_BIT_SHIFTS);
+        return Time::getDateTimeForBits($this->bits, Epoch::Mastodon->value, self::TIMESTAMP_BIT_SHIFTS);
     }
 }

@@ -26,18 +26,14 @@ declare(strict_types=1);
 namespace Ramsey\Identifier\Snowflake;
 
 use DateTimeImmutable;
-use Identifier\Identifier;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Internal\ComparesBySortKey;
 use Ramsey\Identifier\Snowflake;
-use Ramsey\Identifier\Snowflake\Internal\Format;
 use Ramsey\Identifier\Snowflake\Internal\Time;
-use Ramsey\Identifier\Snowflake\Internal\Validation;
+use Ramsey\Identifier\Snowflake\Internal\Value;
 
 use function is_int;
 use function is_string;
-use function sprintf;
 
 /**
  * A generic Snowflake identifier that may use any epoch offset
@@ -46,8 +42,7 @@ use function sprintf;
  */
 final readonly class GenericSnowflake implements Snowflake
 {
-    use ComparesBySortKey;
-    use Validation;
+    use Value;
 
     private const int TIMESTAMP_BIT_SHIFTS = 22;
 
@@ -65,15 +60,8 @@ final readonly class GenericSnowflake implements Snowflake
         private int | string $snowflake,
         Epoch | int $epochOffset,
     ) {
-        if (!$this->isValid($this->snowflake)) {
-            throw new InvalidArgument(sprintf('Invalid Snowflake: "%s"', $this->snowflake));
-        }
-
-        if ($epochOffset instanceof Epoch) {
-            $epochOffset = $epochOffset->value;
-        }
-
-        $this->epochOffset = $epochOffset;
+        $this->bits = self::readBits($this->snowflake);
+        $this->epochOffset = $epochOffset instanceof Epoch ? $epochOffset->value : $epochOffset;
     }
 
     /**
@@ -125,19 +113,7 @@ final readonly class GenericSnowflake implements Snowflake
     #[Override]
     public function getDateTime(): DateTimeImmutable
     {
-        return Time::getDateTimeForSnowflake($this, $this->epochOffset, self::TIMESTAMP_BIT_SHIFTS);
-    }
-
-    /**
-     * Returns a string of bytes that places the identifier in order among other
-     * identifiers
-     *
-     * @return non-empty-string
-     */
-    #[Override]
-    public function getSortKey(): string
-    {
-        return Format::formatBytes($this->snowflake);
+        return Time::getDateTimeForBits($this->bits, $this->epochOffset, self::TIMESTAMP_BIT_SHIFTS);
     }
 
     /**
@@ -153,54 +129,8 @@ final readonly class GenericSnowflake implements Snowflake
      * @return non-empty-string
      */
     #[Override]
-    public function toBytes(): string
-    {
-        return Format::formatBytes($this->snowflake);
-    }
-
-    /**
-     * @return non-empty-string
-     */
-    #[Override]
-    public function toHexadecimal(): string
-    {
-        return Format::formatHex($this->snowflake);
-    }
-
-    /**
-     * @return int<0, max> | numeric-string
-     */
-    #[Override]
-    public function toInteger(): int | string
-    {
-        return Format::formatInt($this->snowflake);
-    }
-
-    /**
-     * @return non-empty-string
-     */
-    #[Override]
     public function toString(): string
     {
         return (string) $this->snowflake;
-    }
-
-    #[Override]
-    private function isSameKind(Identifier $other): bool
-    {
-        return $other instanceof Snowflake;
-    }
-
-    /**
-     * @return non-empty-string | null
-     */
-    #[Override]
-    private function sortKeyFromString(string $value): ?string
-    {
-        if (!$this->isValid($value)) {
-            return null;
-        }
-
-        return Format::formatBytes($value);
     }
 }

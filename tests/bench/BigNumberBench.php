@@ -16,6 +16,7 @@ use PhpBench\Attributes\ParamProviders;
 use PhpBench\Attributes\Revs;
 use PhpBench\Attributes\Warmup;
 use Ramsey\Bench\Identifier\Support\Fixtures;
+use Ramsey\Identifier\Snowflake;
 use Ramsey\Identifier\Snowflake\DiscordSnowflake;
 use Ramsey\Identifier\Ulid\Ulid;
 use Ramsey\Identifier\Ulid\UlidFactory;
@@ -44,7 +45,7 @@ final class BigNumberBench
     private UuidV4 $uuid;
     private Ulid $ulidFromString;
     private Ulid $ulidFromBytes;
-    private DiscordSnowflake $snowflake;
+    private Snowflake $snowflake;
 
     /**
      * @return Generator<string, array{arithmetic: 'BCMath' | 'GMP' | 'PHP'}>

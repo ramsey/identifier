@@ -53,12 +53,13 @@ final readonly class InstagramSnowflake implements Snowflake
      */
     public function __construct(int | string $snowflake)
     {
-        $this->snowflake = new GenericSnowflake($snowflake, Epoch::Instagram);
+        $this->bits = self::readBits($snowflake);
+        $this->snowflake = $snowflake;
     }
 
     #[Override]
     public function getDateTime(): DateTimeImmutable
     {
-        return Time::getDateTimeForSnowflake($this, Epoch::Instagram->value, self::TIMESTAMP_BIT_SHIFTS);
+        return Time::getDateTimeForBits($this->bits, Epoch::Instagram->value, self::TIMESTAMP_BIT_SHIFTS);
     }
 }

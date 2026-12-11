@@ -25,11 +25,8 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Snowflake\Internal;
 
-use DateTimeImmutable;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Exception\NotComparable;
-use Ramsey\Identifier\Snowflake;
 
 use function is_int;
 use function is_string;
@@ -42,14 +39,21 @@ use function is_string;
  */
 trait Standard
 {
-    private readonly Snowflake $snowflake;
+    use Value;
+
+    /**
+     * The value as it was given
+     *
+     * @var int<0, max> | numeric-string
+     */
+    private readonly int | string $snowflake;
 
     /**
      * @return array{snowflake: non-empty-string}
      */
     public function __serialize(): array
     {
-        return ['snowflake' => $this->snowflake->toString()];
+        return ['snowflake' => (string) $this->snowflake];
     }
 
     /**
@@ -58,7 +62,7 @@ trait Standard
     #[Override]
     public function __toString(): string
     {
-        return $this->snowflake->toString();
+        return (string) $this->snowflake;
     }
 
     /**
@@ -79,75 +83,12 @@ trait Standard
     }
 
     /**
-     * @throws NotComparable
-     */
-    #[Override]
-    public function compareTo(mixed $other): int
-    {
-        return $this->snowflake->compareTo($other);
-    }
-
-    #[Override]
-    public function equals(mixed $other): bool
-    {
-        return $this->snowflake->equals($other);
-    }
-
-    #[Override]
-    public function getDateTime(): DateTimeImmutable
-    {
-        return $this->snowflake->getDateTime();
-    }
-
-    /**
-     * Returns a string of bytes that places the identifier in order among other
-     * identifiers
-     *
-     * @return non-empty-string
-     */
-    #[Override]
-    public function getSortKey(): string
-    {
-        return $this->snowflake->getSortKey();
-    }
-
-    /**
      * @return non-empty-string
      */
     #[Override]
     public function jsonSerialize(): string
     {
-        return $this->snowflake->toString();
-    }
-
-    /**
-     * @return non-empty-string
-     */
-    #[Override]
-    public function toBytes(): string
-    {
-        /** @var non-empty-string */
-        return $this->snowflake->toBytes();
-    }
-
-    /**
-     * @return non-empty-string
-     */
-    #[Override]
-    public function toHexadecimal(): string
-    {
-        /** @var non-empty-string */
-        return $this->snowflake->toHexadecimal();
-    }
-
-    /**
-     * @return int<0, max> | numeric-string
-     */
-    #[Override]
-    public function toInteger(): int | string
-    {
-        /** @var int<0, max> | numeric-string */
-        return $this->snowflake->toInteger();
+        return (string) $this->snowflake;
     }
 
     /**
@@ -156,6 +97,6 @@ trait Standard
     #[Override]
     public function toString(): string
     {
-        return $this->snowflake->toString();
+        return (string) $this->snowflake;
     }
 }

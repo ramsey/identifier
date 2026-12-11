@@ -25,10 +25,10 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Snowflake\Internal;
 
-use Brick\Math\BigInteger;
 use Ramsey\Identifier\Exception\InvalidArgument;
 
-use function hexdec;
+use function hex2bin;
+use function sprintf;
 use function strlen;
 use function strspn;
 use function unpack;
@@ -50,21 +50,18 @@ trait StandardFactory
      */
     private function convertFromBytes(string $identifier): int | string
     {
-        if (strlen($identifier) !== Format::Bytes->value) {
+        if (strlen($identifier) !== 8) {
             throw new InvalidArgument('The identifier must be an 8-byte octet string');
         }
 
-        /** @var int[] $parts */
+        /** @var array{1: int} $parts */
         $parts = unpack('J', $identifier);
 
-        // Support unsigned 64-bit identifiers.
-        if ($parts[1] < 0) {
-            /** @var non-empty-string & numeric-string */
-            return (string) BigInteger::fromBytes($identifier, false);
-        }
+        // An identifier greater than PHP_INT_MAX is a negative integer here,
+        // and its unsigned value is a string of decimal digits.
 
-        /** @var int<0, max> */
-        return $parts[1];
+        /** @var int<0, max> | numeric-string */
+        return $parts[1] >= 0 ? $parts[1] : sprintf('%u', $parts[1]);
     }
 
     /**
@@ -74,17 +71,13 @@ trait StandardFactory
      */
     private function convertFromHexadecimal(string $identifier): int | string
     {
-        if (strlen($identifier) !== Format::Hex->value || strspn($identifier, Mask::HEX) !== strlen($identifier)) {
+        if (strlen($identifier) !== 16 || strspn($identifier, Mask::HEX) !== 16) {
             throw new InvalidArgument('The identifier must be a 16-character hexadecimal string');
         }
 
-        // Support unsigned 64-bit identifiers.
-        if ($identifier > '7fffffffffffffff') {
-            /** @var non-empty-string & numeric-string */
-            return (string) BigInteger::fromBase($identifier, 16);
-        }
+        /** @var non-empty-string $bytes */
+        $bytes = hex2bin($identifier);
 
-        /** @var int<0, max> */
-        return hexdec($identifier);
+        return $this->convertFromBytes($bytes);
     }
 }

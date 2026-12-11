@@ -25,9 +25,12 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Snowflake;
 
+use DateTimeImmutable;
+use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Snowflake;
 use Ramsey\Identifier\Snowflake\Internal\Standard;
+use Ramsey\Identifier\Snowflake\Internal\Time;
 
 /**
  * A Snowflake identifier for use with the Discord voice, text, and streaming
@@ -40,6 +43,8 @@ final readonly class DiscordSnowflake implements Snowflake
 {
     use Standard;
 
+    private const int TIMESTAMP_BIT_SHIFTS = 22;
+
     /**
      * @param int<0, max> | numeric-string $snowflake A representation of the
      *     Snowflake in integer or numeric string form
@@ -48,6 +53,13 @@ final readonly class DiscordSnowflake implements Snowflake
      */
     public function __construct(int | string $snowflake)
     {
-        $this->snowflake = new GenericSnowflake($snowflake, Epoch::Discord);
+        $this->bits = self::readBits($snowflake);
+        $this->snowflake = $snowflake;
+    }
+
+    #[Override]
+    public function getDateTime(): DateTimeImmutable
+    {
+        return Time::getDateTimeForBits($this->bits, Epoch::Discord->value, self::TIMESTAMP_BIT_SHIFTS);
     }
 }

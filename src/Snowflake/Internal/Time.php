@@ -25,16 +25,12 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Snowflake\Internal;
 
-use Brick\Math\BigInteger;
-use Brick\Math\RoundingMode;
 use DateTimeImmutable;
 use DateTimeInterface;
 use Ramsey\Identifier\Exception\InvalidArgument;
-use Ramsey\Identifier\Snowflake;
+use Ramsey\Identifier\Internal\UnixTime;
 
-use function abs;
 use function intdiv;
-use function is_int;
 use function sprintf;
 
 use const PHP_INT_MAX;
@@ -60,8 +56,6 @@ final class Time
      */
     public const int MIN_EXACT_UNIX_MILLISECONDS = PHP_INT_MIN - PHP_INT_MIN % self::MILLISECONDS;
 
-    private const int SNOWFLAKE_BITS = 64;
-
     /**
      * The number of milliseconds in one second
      */
@@ -75,19 +69,18 @@ final class Time
     }
 
     /**
-     * Returns a date-time instance created from the timestamp extracted from a
-     * Snowflake
+     * Returns the date-time of the timestamp in the 64 bits of a Snowflake
      *
+     * @param int $bits The 64 bits of the Snowflake, which are a negative
+     *     integer when its value is greater than PHP_INT_MAX
      * @param int $epochOffset The number of milliseconds from the Unix Epoch to
-     *     offset the starting epoch for this Snowflake
+     *     the epoch of the Snowflake
+     * @param int $rightShifts The number of bits below the timestamp
      *
      * @throws InvalidArgument when the number of right shifts is negative
      */
-    public static function getDateTimeForSnowflake(
-        Snowflake $snowflake,
-        int $epochOffset,
-        int $rightShifts,
-    ): DateTimeImmutable {
+    public static function getDateTimeForBits(int $bits, int $epochOffset, int $rightShifts): DateTimeImmutable
+    {
         if ($rightShifts < 0) {
             throw new InvalidArgument(sprintf(
                 'The number of right shifts must not be negative; received %d',
@@ -95,34 +88,30 @@ final class Time
             ));
         }
 
-        // A snowflake has at most 64 bits, so shifting it right by 64 or more
-        // bits leaves zero.
-        if ($rightShifts >= self::SNOWFLAKE_BITS) {
-            $value = 0;
-            $rightShifts = 0;
-        } else {
-            $value = $snowflake->toInteger();
+        if ($rightShifts > 0) {
+            // PHP's right shift copies the sign bit into the bits it frees, so
+            // those bits are cleared. A shift of 64 bits or more leaves zero.
+            $bits = $bits >> $rightShifts & PHP_INT_MAX >> $rightShifts - 1;
         }
 
-        // We support unsigned, 64-bit integers, so $value might be greater than
-        // PHP_INT_MAX, in which case, it'll be a string. The sum of a native
-        // integer and the epoch offset might be greater than PHP_INT_MAX, too.
-        // In both cases, we'll need to use BigInteger for the math.
-        if (is_int($value)) {
-            $shifted = $value >> $rightShifts;
+        // The timestamp may be greater than PHP_INT_MAX, and so may the sum of
+        // the timestamp and the epoch offset. Half of the timestamp fits a
+        // native integer, and the timestamp and the epoch offset are each
+        // divided into seconds and milliseconds before they are added, so no
+        // step leaves the range of a native integer.
+        $half = $bits >> 1 & PHP_INT_MAX;
+        $seconds = intdiv($half, 500) + intdiv($epochOffset, self::MILLISECONDS);
+        $milliseconds = $half % 500 * 2 + ($bits & 1) + $epochOffset % self::MILLISECONDS;
 
-            if ($epochOffset <= 0 || $shifted <= PHP_INT_MAX - $epochOffset) {
-                return self::getDateTimeForUnixMilliseconds($shifted + $epochOffset);
-            }
+        if ($milliseconds < 0) {
+            $seconds--;
+            $milliseconds += self::MILLISECONDS;
+        } elseif ($milliseconds >= self::MILLISECONDS) {
+            $seconds++;
+            $milliseconds -= self::MILLISECONDS;
         }
 
-        $timestamp = (string) BigInteger::of($value)
-            ->shiftedRight($rightShifts)
-            ->plus($epochOffset)
-            ->toBigDecimal()
-            ->dividedBy(1000, 3, RoundingMode::HalfUp);
-
-        return new DateTimeImmutable('@' . $timestamp);
+        return UnixTime::toDateTime($seconds, $milliseconds * 1000);
     }
 
     /**
@@ -131,15 +120,17 @@ final class Time
      */
     public static function getDateTimeForUnixMilliseconds(int $milliseconds): DateTimeImmutable
     {
-        // The sign is written apart from the digits because a time less than
-        // one second before the Unix Epoch has zero whole seconds and would
-        // lose its sign.
-        return new DateTimeImmutable(sprintf(
-            '@%s%d.%03d',
-            $milliseconds < 0 ? '-' : '',
-            abs(intdiv($milliseconds, self::MILLISECONDS)),
-            abs($milliseconds % self::MILLISECONDS),
-        ));
+        $seconds = intdiv($milliseconds, self::MILLISECONDS);
+        $remainder = $milliseconds % self::MILLISECONDS;
+
+        // The remainder of a negative number is negative, and the fraction of
+        // a second is counted forward from the whole second before it.
+        if ($remainder < 0) {
+            $seconds--;
+            $remainder += self::MILLISECONDS;
+        }
+
+        return UnixTime::toDateTime($seconds, $remainder * 1000);
     }
 
     /**
