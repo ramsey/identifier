@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - On Windows, `Ramsey\Identifier\Service\Nic\SystemNic` finds the hardware address with `net_get_interfaces()` and runs `ipconfig /all` only when that finds none. On a machine with several network adapters, the node may differ from the one found with `ipconfig`.
 - On a system other than Linux, Windows, macOS, FreeBSD, OpenBSD, NetBSD, DragonFly, Solaris, illumos, and AIX, `Ramsey\Identifier\Service\Nic\SystemNic` runs no command and uses a random address.
 - `Ramsey\Identifier\Service\Dce\SystemDce` reads the user and group with `posix_geteuid()` and `posix_getegid()` when the `posix` extension is loaded, and runs `id` only when it is not.
+- ramsey/identifier does not require brick/math or psr/clock.
 
 ### Removed
 
