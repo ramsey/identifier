@@ -8,63 +8,58 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Added
 
-- `Ramsey\Identifier\Uuid\UuidV6Factory::create()` accepts a `Ramsey\Identifier\Service\Nic\Nic` for `$node` and uses the address it returns.
-- `Ramsey\Identifier\Uuid\UuidV3Factory::create()` and `Ramsey\Identifier\Uuid\UuidV5Factory::create()` accept a `Ramsey\Identifier\Uuid\NamespaceId` for `$namespace`.
+- `UuidV3Factory::create()` and `UuidV5Factory::create()` accept a `NamespaceId` case as the namespace.
+- `UuidV6Factory::create()` accepts a `Nic` as the node, as `UuidV1Factory::create()` does.
+- `SystemNic` finds the MAC address on Solaris and illumos, from the output of `dladm`, and on AIX, from the output of `netstat`.
+- On Windows, `SystemNic` reads the MAC address with PHP's `net_get_interfaces()` function, and from the output of `ipconfig` when that function finds none. On a machine with several network adapters, the address may differ from the one found with `ipconfig`.
+- When the GMP extension is loaded, this library uses it automatically to convert UUIDs and ULIDs to and from integers, and ULIDs to and from their string form, which makes those conversions faster.
+- `SystemDce` reads the user and group identifiers with PHP's `posix_geteuid()` and `posix_getegid()` functions when the posix extension is loaded, so it needs `shell_exec()` only on Windows and where that extension is missing.
 
 ### Changed
 
-- **Breaking:** The value of each `Ramsey\Identifier\Uuid\NamespaceId` case is the namespace's 16 bytes, so `NamespaceId::Dns->value` is a string of bytes and `NamespaceId::tryFrom()` takes bytes, not a UUID string.
-- **Breaking:** `TimeSourceFailure`, `RandomSourceFailure`, and `MissingFunction` are in `Ramsey\Identifier\Exception`. The first two were in `Ramsey\Identifier\Service\BytesGenerator`, and the third was in `Ramsey\Identifier\Service\Os`.
-- **Breaking:** The constructors of `Ramsey\Identifier\Uuid\UuidV1Factory` and `Ramsey\Identifier\Uuid\UuidV6Factory` take one parameter, `$nic`. Each factory reads the system's time and draws its clock sequence itself. To create a UUID for another time or with another clock sequence, pass a date-time or a clock sequence to `create()`.
-- **Breaking:** Every `UuidV1Factory` and `UuidV6Factory` object of a process shares one timestamp and one clock sequence. A timestamp made from the system's time is always greater than the one before it: a time that is not later than the last timestamp becomes the last timestamp plus one 100-nanosecond interval.
-- **Breaking:** `UuidV1Factory` and `UuidV6Factory` draw the clock sequence once and use it for every UUID made from the system's time. A process created by a fork draws its own, once the system's time has moved more than 10 microseconds since the factories last read the time. A call that passes a date-time and no clock sequence gets a clock sequence drawn for that call.
-- **Breaking:** The constructor of `Ramsey\Identifier\Uuid\UuidV2Factory` takes two parameters, `$dce` and `$nic`. The factory reads the system's time itself and draws a clock sequence for each UUID. To create a UUID for another time or with another clock sequence, pass a date-time or a clock sequence to `create()`.
-- **Breaking:** The constructors of `Ramsey\Identifier\Uuid\UuidV4Factory` and `Ramsey\Identifier\Uuid\MicrosoftGuidFactory` take no parameter. Each factory calls `random_bytes()` itself.
-- **Breaking:** The constructors of `Ramsey\Identifier\Uuid\UuidV7Factory` and `Ramsey\Identifier\Ulid\UlidFactory` take no parameter. Each factory reads the system's time and the identifier of the process, and calls `random_bytes()`, itself. To create an identifier for another time, pass a date-time to `UuidV7Factory::create()` or to `createFromDateTime()`.
-- **Breaking:** Every `UuidV7Factory` and `UlidFactory` object of a process shares one timestamp and one counter, so the identifiers that all of them create for the system's time increase together, and so do the identifiers that all of them create for the same date-time in one call after another.
-- **Breaking:** `UuidV7Factory` and `UlidFactory` read the identifier of the process when the system's time has moved more than 10 microseconds since they last read the time. A process created by a fork starts its own counter from then on, and a fork that completes within 10 microseconds of the last identifier is not noticed.
-- **Breaking:** The constructors of `Ramsey\Identifier\Snowflake\TwitterSnowflakeFactory`, `GenericSnowflakeFactory`, `DiscordSnowflakeFactory`, and `InstagramSnowflakeFactory` have no `$clock` and no `$sequence` parameter. Each factory reads the system's time and counts the Snowflakes of each millisecond itself. To create a Snowflake for another time, pass a date-time to `createFromDateTime()`.
-- **Breaking:** Each `TwitterSnowflakeFactory`, `GenericSnowflakeFactory`, `DiscordSnowflakeFactory`, and `InstagramSnowflakeFactory` object counts its own sequence values. The sequence of a millisecond begins at a random number and goes up by one for each Snowflake.
-- **Breaking:** `createFromDateTime()` on `TwitterSnowflakeFactory`, `GenericSnowflakeFactory`, `DiscordSnowflakeFactory`, and `InstagramSnowflakeFactory` throws `Ramsey\Identifier\Exception\TimeSourceFailure`, not `InvalidArgument`, when the timestamp would have to move past the last millisecond a Snowflake of the factory can have.
-- **Breaking:** The constructor of `Ramsey\Identifier\Snowflake\MastodonSnowflakeFactory` takes one parameter, `$tableName`. The factory reads the system's time, calls `random_bytes()` and `md5()`, and counts its sequence itself. The sequence goes up by 5 for each Snowflake, from 5 for the first one, and stays within 16 bits: the value after 65,535 is 4.
-- `Ramsey\Identifier\Snowflake\Epoch::toIso8601()` writes a UTC offset as `+00:00`, as in `1970-01-01T00:00:00.000+00:00`.
-- `Ramsey\Identifier\Uuid\UntypedUuid::getVariant()` returns `Variant::Ncs` for the nil UUID and `Variant::Future` for the max UUID, which is what their bits say under RFC 9562 section 4.1 and what `NilUuid` and `MaxUuid` return.
-- `compareTo()` on every identifier returns `-1`, `0`, or `1`.
-- `Ramsey\Identifier\Service\Nic\RandomNic::address()` and `create()` on `Ramsey\Identifier\Uuid\UuidV1Factory`, `UuidV2Factory`, `UuidV4Factory`, `UuidV6Factory`, `UuidV7Factory`, `MicrosoftGuidFactory`, and `Ramsey\Identifier\Ulid\UlidFactory` throw `Ramsey\Identifier\Exception\RandomSourceFailure` when PHP cannot get random bytes or a random number from the system, with PHP's exception as the previous one.
-- `create()` on `Ramsey\Identifier\Uuid\UuidV1Factory`, `UuidV2Factory`, and `UuidV6Factory` throws `Ramsey\Identifier\Exception\TimeSourceFailure` when the system's time is before 1582-10-15 00:00:00 UTC, is 5236-03-31 21:21:00 UTC or later, or is not a time at all.
-- `create()` on `Ramsey\Identifier\Uuid\UuidV7Factory` and `Ramsey\Identifier\Ulid\UlidFactory` throws `Ramsey\Identifier\Exception\TimeSourceFailure` when the system's time is after 10889-08-02 05:31:50.655 UTC, when it is before 1970-01-01 00:00:00.000 UTC and no earlier identifier set a time to continue from, when it is not a time at all, and when the timestamp would have to move past the last millisecond.
-- `create()` on `Ramsey\Identifier\Snowflake\TwitterSnowflakeFactory`, `GenericSnowflakeFactory`, `DiscordSnowflakeFactory`, `InstagramSnowflakeFactory`, and `MastodonSnowflakeFactory` throws `Ramsey\Identifier\Exception\TimeSourceFailure` when the system's time is before the factory's epoch, when it is after the last millisecond a Snowflake of the factory can have, and when it is not a time at all.
-- `create()` and `createFromDateTime()` on `Ramsey\Identifier\Snowflake\TwitterSnowflakeFactory`, `GenericSnowflakeFactory`, `DiscordSnowflakeFactory`, `InstagramSnowflakeFactory`, and `MastodonSnowflakeFactory` throw `Ramsey\Identifier\Exception\RandomSourceFailure` when PHP cannot get random bytes or a random number from the system, with PHP's exception as the previous one.
-- A `Ramsey\Identifier\Snowflake\GenericSnowflake` that `GenericSnowflakeFactory` creates holds its value as an integer whenever the value is not greater than `PHP_INT_MAX`, so `serialize()` writes the value of a Snowflake for the first millisecond of the epoch as an integer.
-- On Windows, `Ramsey\Identifier\Service\Nic\SystemNic` finds the hardware address with `net_get_interfaces()` and runs `ipconfig /all` only when that finds none. On a machine with several network adapters, the node may differ from the one found with `ipconfig`.
-- On a system other than Linux, Windows, macOS, FreeBSD, OpenBSD, NetBSD, DragonFly, Solaris, illumos, and AIX, `Ramsey\Identifier\Service\Nic\SystemNic` runs no command and uses a random address.
-- `Ramsey\Identifier\Service\Dce\SystemDce` reads the user and group with `posix_geteuid()` and `posix_getegid()` when the `posix` extension is loaded, and runs `id` only when it is not.
-- ramsey/identifier does not require brick/math or psr/clock.
+- **Breaking:** Every factory reads the current time from the system and gets random bytes and numbers from PHP. The factory constructors have only these parameters:
+    - `UuidV1Factory(Nic $nic)`
+    - `UuidV2Factory(Dce $dce, Nic $nic)`
+    - `UuidV6Factory(Nic $nic)`
+    - `DiscordSnowflakeFactory(int $workerId, int $processId)`
+    - `GenericSnowflakeFactory(int $nodeId, Epoch | int $epochOffset)`
+    - `InstagramSnowflakeFactory(int $shardId)`
+    - `MastodonSnowflakeFactory(?string $tableName)`
+    - `TwitterSnowflakeFactory(int $machineId)`
+    - `UuidV4Factory`, `UuidV7Factory`, `MicrosoftGuidFactory`, and `Ulid\UlidFactory` have no constructor parameters.
+- **Breaking:** The constructors of `SystemDce` and `SystemNic` have no `$os` parameter. Both classes find the operating system and run its commands themselves.
+- **Breaking:** `MissingFunction`, `RandomSourceFailure`, and `TimeSourceFailure` have moved to the `Ramsey\Identifier\Exception` namespace.
+- **Breaking:** `RandomSourceFailure` extends `Random\RandomException`, which is not a `RuntimeException`.
+- **Breaking:** `create()` on `UuidV1Factory`, `UuidV2Factory`, and `UuidV6Factory` throws `TimeSourceFailure` when the system's time is before 1582-10-15 00:00:00 UTC or is 5236-03-31 21:21:00 UTC or later.
+- **Breaking:** `create()` on the Snowflake factories throws `TimeSourceFailure`, not `InvalidArgument`, when the system's time is before the factory's epoch or after the last time its Snowflakes can have.
+- **Breaking:** The constructors of `DiscordSnowflakeFactory`, `GenericSnowflakeFactory`, `InstagramSnowflakeFactory`, and `TwitterSnowflakeFactory` throw `InvalidArgument` for a negative worker, process, node, shard, or machine identifier.
+- **Breaking:** The values of the `NamespaceId` cases are the 16 bytes of each namespace UUID, not its string form. `uuid()` returns the namespace as a `Uuid`.
+- A version 1 or version 6 UUID that `create()` makes from the system's time has a later timestamp than the one made before it, even when the system's clock stands still or moves backward. This holds across every `UuidV1Factory` and `UuidV6Factory` in a process.
+- The factories and `RandomNic` throw `RandomSourceFailure` when PHP cannot get random bytes or a random number from the system.
+- `compareTo()` on every identifier returns -1, 0, or 1.
+- `getDateTime()` on a Snowflake returns a date-time for every Snowflake and every epoch offset and does not throw `NotConvertible`.
+- `Epoch::toIso8601()` writes the UTC offset as `+00:00`.
+- `NamespaceId::uuid()` returns the same `Uuid` object each time it is called for a case.
+- On FreeBSD, OpenBSD, NetBSD, and DragonFly, `SystemNic` reads the MAC address from the output of `netstat -in`. On an operating system it does not recognize, it runs no command and uses a random address from `RandomNic`.
+- This package no longer requires brick/math or psr/clock.
 
 ### Removed
 
-- **Breaking:** Remove `Ramsey\Identifier\Service\BytesGenerator\MonotonicBytesGenerator`. `UuidV7Factory` and `UlidFactory` generate their bytes themselves.
-- **Breaking:** Remove `Ramsey\Identifier\Service\Os\Os` and `Ramsey\Identifier\Service\Os\PhpOs`. `Ramsey\Identifier\Service\Nic\SystemNic` and `Ramsey\Identifier\Service\Dce\SystemDce` call PHP's functions themselves, and their constructors have no `$os` parameter.
-- **Breaking:** Remove the constant `Ramsey\Identifier\Snowflake\Epoch::ISO_EXTENDED_FORMAT`. Use `DateTimeInterface::RFC3339_EXTENDED`.
-- **Breaking:** Remove `Ramsey\Identifier\Service\Clock\SystemClock` and `FrozenClock`. The factories read the system's time themselves.
-- **Breaking:** Remove `Ramsey\Identifier\Service\Clock\ClockSequence`, `FrozenClockSequence`, `MonotonicClockSequence`, `RandomClockSequence`, `Rfc4122ClockSequence`, `GeneratorState`, `GeneratorStateCache`, `InvalidGeneratorState`, and `Precision`.
-- **Breaking:** Remove `Ramsey\Identifier\Service\Sequence\Sequence`, `FrozenSequence`, `MonotonicSequence`, `RandomSequence`, and `SequenceOverflow`.
-- **Breaking:** Remove `Ramsey\Identifier\Service\BytesGenerator\BytesGenerator`, `RandomBytesGenerator`, and `FixedBytesGenerator`.
-- **Breaking:** Remove `Ramsey\Identifier\Service\Hash\Hash`, `Md5Hash`, and `FixedHash`.
-- **Breaking:** Remove `Ramsey\Identifier\Service\Cache\InMemoryCache`, `CacheItem`, and `InvalidCacheArgument`. `Ramsey\Identifier\Service\Nic\SystemNic`, `RandomNic`, and `Ramsey\Identifier\Service\Dce\SystemDce` accept any PSR-16 cache.
+- **Breaking:** The bytes generator services `Ramsey\Identifier\Service\BytesGenerator\BytesGenerator`, `FixedBytesGenerator`, `MonotonicBytesGenerator`, and `RandomBytesGenerator` have been removed.
+- **Breaking:** The clock services `Ramsey\Identifier\Service\Clock\ClockSequence`, `FrozenClock`, `FrozenClockSequence`, `MonotonicClockSequence`, `RandomClockSequence`, `Rfc4122ClockSequence`, `SystemClock`, `Precision`, and `InvalidGeneratorState` have been removed.
+- **Breaking:** The sequence services `Ramsey\Identifier\Service\Sequence\Sequence`, `FrozenSequence`, `MonotonicSequence`, `RandomSequence`, and `SequenceOverflow` have been removed.
+- **Breaking:** The hash services `Ramsey\Identifier\Service\Hash\Hash`, `FixedHash`, and `Md5Hash` have been removed.
+- **Breaking:** The operating system services `Ramsey\Identifier\Service\Os\Os` and `PhpOs` have been removed.
+- **Breaking:** `Ramsey\Identifier\Service\Cache\InMemoryCache` and `InvalidCacheArgument` have been removed. Pass any PSR-16 cache to `SystemDce`, `SystemNic`, and `RandomNic`.
+- **Breaking:** The `Epoch::ISO_EXTENDED_FORMAT` constant has been removed. Use `DateTimeInterface::RFC3339_EXTENDED`.
 
 ### Fixed
 
-- Creating a version 1, 2, or 6 UUID from a date before 1582-10-15 00:00:00 UTC throws `InvalidArgument` with a message that names the date.
-- The constructors of `Ramsey\Identifier\Snowflake\TwitterSnowflakeFactory`, `GenericSnowflakeFactory`, `DiscordSnowflakeFactory`, and `InstagramSnowflakeFactory` throw `InvalidArgument` for a negative machine, node, worker, process, or shard identifier.
-- The timestamp of a Snowflake from `TwitterSnowflakeFactory`, `GenericSnowflakeFactory`, `DiscordSnowflakeFactory`, or `InstagramSnowflakeFactory` moves ahead of the time only when the sequence value of a millisecond rolls over, and returns to the time once the time passes it.
-- `getDateTime()` on a Snowflake returns a date-time when the Snowflake's timestamp and its epoch offset add up to more than the largest native integer, as for a `GenericSnowflake` of `9223372036854775807` with an epoch offset of `PHP_INT_MAX`.
-- `Ramsey\Identifier\Ulid\UlidFactory::createFromString()` returns a `NilUlid` for a nil value written with the letter O, such as `OOOOOOOOOOOOOOOOOOOOOOOOOO`.
-- `create()` on `Ramsey\Identifier\Uuid\UuidV1Factory`, `UuidV2Factory`, and `UuidV6Factory` throws `InvalidArgument` with a message that names the address when a `Ramsey\Identifier\Service\Nic\Nic` returns an address that is not 1 to 12 hexadecimal characters.
-- `Ramsey\Identifier\Uuid\MicrosoftGuid::getLocalDomain()` throws `Ramsey\Identifier\Exception\NotConvertible` for a version 2 GUID whose local domain value is not a `Ramsey\Identifier\Uuid\DceDomain` case.
-- On Solaris and illumos, `Ramsey\Identifier\Service\Nic\SystemNic` finds the hardware address with `dladm show-phys`.
-- On FreeBSD, OpenBSD, NetBSD, and DragonFly, `Ramsey\Identifier\Service\Nic\SystemNic` finds the hardware address with `netstat -in`.
-- On AIX, `Ramsey\Identifier\Service\Nic\SystemNic` finds the hardware address with `netstat -in`.
+- `UntypedUuid::getVariant()` returns `Variant::Ncs` for the Nil UUID and `Variant::Future` for the Max UUID, as `NilUuid` and `MaxUuid` do.
+- `create()` on `UuidV1Factory`, `UuidV2Factory`, and `UuidV6Factory` throws `InvalidArgument` with a message that names the address when a `Nic` returns an address that is not 1 to 12 hexadecimal characters.
+- `MicrosoftGuid::getLocalDomain()` throws `NotConvertible` for a version 2 GUID with a local domain value that is not a `DceDomain` case.
+- `Ulid\UlidFactory::createFromString()` returns a `NilUlid` for a Nil ULID written with the letter `O` in place of the digit `0`.
+- Snowflake timestamps stay correct after a factory creates more Snowflakes in one millisecond than its sequence can count.
 
 ## [0.2.0] - 2026-11-24
 
