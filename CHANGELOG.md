@@ -42,7 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - `Epoch::toIso8601()` writes the UTC offset as `+00:00`.
 - `NamespaceId::uuid()` returns the same `Uuid` object each time it is called for a case.
 - On FreeBSD, OpenBSD, NetBSD, and DragonFly, `SystemNic` reads the MAC address from the output of `netstat -in`. On an operating system it does not recognize, it runs no command and uses a random address from `RandomNic`.
-- This package no longer requires brick/math or psr/clock.
+- This package no longer requires brick/math, psr/clock, or psr/simple-cache.
 
 ### Removed
 
