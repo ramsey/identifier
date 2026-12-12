@@ -4,15 +4,10 @@ declare(strict_types=1);
 
 namespace Ramsey\Test\Identifier\Service\Nic;
 
-use Exception;
-use Mockery;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\TestWith;
-use Psr\SimpleCache\CacheException;
-use Psr\SimpleCache\CacheInterface;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
-use Ramsey\Identifier\Service\Nic\MacAddressNotFound;
 use Ramsey\Identifier\Service\Nic\RandomNic;
 use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
@@ -40,86 +35,6 @@ class RandomNicTest extends TestCase
 
         // Assert the address is the same for subsequent calls.
         $this->assertSame($address, $nic->address());
-    }
-
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testAddressFoundInCache(): void
-    {
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->expects('get')->with('__ramsey_id_33d80f4b')->andReturn('aabbccddeeff');
-
-        $nic = new RandomNic($cache);
-
-        $this->assertSame('aabbccddeeff', $nic->address());
-
-        // This second assertion tests that the cache is not accessed again.
-        $this->assertSame('aabbccddeeff', $nic->address());
-    }
-
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testAddressStoredInCache(): void
-    {
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->expects('get')->with('__ramsey_id_33d80f4b')->andReturnNull();
-        $cache
-            ->expects('set')
-            ->with('__ramsey_id_33d80f4b', Mockery::pattern('/^[0-9a-f]{12}$/i'))
-            ->andReturnTrue();
-
-        $nic = new RandomNic($cache);
-        $address = $nic->address();
-
-        $this->assertSame(12, strlen($address));
-
-        // This second assertion tests that the cache get() and set() methods
-        // are not called again, and that we still get the same address.
-        $this->assertSame($address, $nic->address());
-    }
-
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testAddressStoredInCacheIsSomehowAnEmptyString(): void
-    {
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->expects('get')->with('__ramsey_id_33d80f4b')->andReturn('');
-        $cache
-            ->expects('set')
-            ->with('__ramsey_id_33d80f4b', Mockery::pattern('/^[0-9a-f]{12}$/i'))
-            ->andReturnTrue();
-
-        $nic = new RandomNic($cache);
-        $address = $nic->address();
-
-        $this->assertSame(12, strlen($address));
-
-        // This second assertion tests that the cache get() and set() methods
-        // are not called again, and that we still get the same address.
-        $this->assertSame($address, $nic->address());
-    }
-
-    /**
-     * This test runs in a separate process because RandomNic::$address is a
-     * static property and is set in earlier tests, and for this test to pass,
-     * it must not be set
-     */
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
-    public function testAddressThrowsExceptionFromCache(): void
-    {
-        $exception = new class extends Exception implements CacheException {
-        };
-
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->expects('get')->with('__ramsey_id_33d80f4b')->andThrow($exception);
-
-        $nic = new RandomNic($cache);
-
-        $this->expectException(MacAddressNotFound::class);
-        $this->expectExceptionMessage('Unable to retrieve MAC address from cache');
-
-        $nic->address();
     }
 
     public function testGeneratedAddressesSetOnlyTheMulticastBit(): void

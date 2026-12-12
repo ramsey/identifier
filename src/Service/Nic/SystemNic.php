@@ -26,8 +26,6 @@ declare(strict_types=1);
 namespace Ramsey\Identifier\Service\Nic;
 
 use Override;
-use Psr\SimpleCache\CacheException;
-use Psr\SimpleCache\CacheInterface;
 use Ramsey\Identifier\Exception\MissingFunction;
 use Ramsey\Identifier\Internal\OperatingSystem;
 
@@ -91,15 +89,6 @@ final class SystemNic implements Nic
     private const string SYSFS_PATTERN = '/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i';
 
     /**
-     * The cache key is generated from the Adler-32 checksum of this class name
-     *
-     * ```
-     * hash('adler32', SystemNic::class);
-     * ```
-     */
-    private const string CACHE_KEY = '__ramsey_id_34f20f6f';
-
-    /**
      * The system address, stored statically for better performance
      *
      * @var non-empty-string | null
@@ -112,14 +101,7 @@ final class SystemNic implements Nic
     private readonly bool $hasNetGetInterfaces;
     private readonly bool $hasShellExec;
 
-    /**
-     * @param CacheInterface | null $cache An optional PSR-16 cache instance to
-     *     cache the system address for faster lookups. Be aware that use of a
-     *     centralized cache might have unintended consequences if you wish to
-     *     use machine-specific addresses. If you wish for machine-specific
-     *     addresses, use of a machine-local cache, such as APCu, is preferable.
-     */
-    public function __construct(private readonly ?CacheInterface $cache = null)
+    public function __construct()
     {
         $this->hasFileGetContents = function_exists('file_get_contents');
         $this->hasGlob = function_exists('glob');
@@ -132,35 +114,10 @@ final class SystemNic implements Nic
     public function address(): string
     {
         if (self::$address === null) {
-            try {
-                self::$address = $this->getAddressFromCache();
-            } catch (CacheException $cacheException) {
-                throw new MacAddressNotFound(
-                    message: 'Unable to retrieve MAC address from cache',
-                    previous: $cacheException,
-                );
-            }
+            self::$address = $this->getAddressFromSystem();
         }
 
         return self::$address;
-    }
-
-    /**
-     * @return non-empty-string
-     *
-     * @throws CacheException
-     */
-    private function getAddressFromCache(): string
-    {
-        /** @var string | null $address */
-        $address = $this->cache?->get(self::CACHE_KEY);
-
-        if ($address === null || $address === '') {
-            $address = $this->getAddressFromSystem();
-            $this->cache?->set(self::CACHE_KEY, $address);
-        }
-
-        return $address;
     }
 
     /**

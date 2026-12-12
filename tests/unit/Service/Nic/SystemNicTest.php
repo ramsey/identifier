@@ -4,15 +4,11 @@ declare(strict_types=1);
 
 namespace Ramsey\Test\Identifier\Service\Nic;
 
-use Exception;
 use LogicException;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
-use Psr\SimpleCache\CacheException;
-use Psr\SimpleCache\CacheInterface;
-use Ramsey\Identifier\Service\Nic\MacAddressNotFound;
 use Ramsey\Identifier\Service\Nic\RandomNic;
 use Ramsey\Identifier\Service\Nic\SystemNic;
 use Ramsey\Test\Identifier\ReplacedFunctions;
@@ -85,38 +81,6 @@ class SystemNicTest extends TestCase
     {
         (new ReflectionClass(SystemNic::class))->setStaticPropertyValue('address', null);
         (new ReflectionClass(RandomNic::class))->setStaticPropertyValue('address', null);
-    }
-
-    public function testAddressFoundInCache(): void
-    {
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->expects('get')->with('__ramsey_id_34f20f6f')->andReturn('aabbccddeeff');
-
-        $nic = new SystemNic($cache);
-
-        $this->assertSame('aabbccddeeff', $nic->address());
-
-        // This second assertion tests that the cache is not accessed again.
-        $this->assertSame('aabbccddeeff', $nic->address());
-    }
-
-    public function testAddressStoredInCache(): void
-    {
-        $this->useSystem('Darwin');
-        $this->useCommandOutput('ether ec:35:86:38:c8:c2');
-
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->expects('get')->with('__ramsey_id_34f20f6f')->andReturnNull();
-        $cache->expects('set')->with('__ramsey_id_34f20f6f', 'ec358638c8c2')->andReturnTrue();
-
-        $nic = new SystemNic($cache);
-
-        $this->assertSame('ec358638c8c2', $nic->address());
-
-        // This second assertion tests that the cache get() and set() methods
-        // are not called again, and that we still get the same address.
-        $this->assertSame('ec358638c8c2', $nic->address());
-        $this->assertSame(['ifconfig 2>&1'], $this->commands);
     }
 
     public function testAddressIsKeptForEveryObjectOfTheProcess(): void
@@ -912,23 +876,6 @@ class SystemNicTest extends TestCase
         $this->assertSame(['netstat -ie 2>&1'], $this->commands);
     }
 
-    public function testAddressUsesRandomNicIfAddressNotFoundWithCache(): void
-    {
-        $this->useSystem('SunOS');
-        $this->useCommandOutput('docker0   Link encap:Ethernet  HWaddr 00:00:00:00:00:00');
-
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->expects('get')->with('__ramsey_id_34f20f6f')->andReturn('');
-        $cache->expects('set')->with('__ramsey_id_34f20f6f', self::RANDOM_ADDRESS)->andReturnTrue();
-
-        $nic = new SystemNic($cache);
-
-        $this->assertSame(self::RANDOM_ADDRESS, $nic->address());
-
-        // Called again returns the same MAC address.
-        $this->assertSame(self::RANDOM_ADDRESS, $nic->address());
-    }
-
     #[TestWith([null])]
     #[TestWith([false])]
     public function testAddressUsesRandomNicWhenTheCommandReturnsNoOutput(?false $output): void
@@ -938,25 +885,6 @@ class SystemNicTest extends TestCase
 
         $this->assertSame(self::RANDOM_ADDRESS, (new SystemNic())->address());
         $this->assertSame(['ifconfig 2>&1'], $this->commands);
-    }
-
-    public function testAddressThrowsExceptionFromCache(): void
-    {
-        $exception = new class extends Exception implements CacheException {
-        };
-
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->expects('get')->with('__ramsey_id_34f20f6f')->andThrow($exception);
-
-        $nic = new SystemNic($cache);
-
-        try {
-            $nic->address();
-            $this->fail('Expected ' . MacAddressNotFound::class);
-        } catch (MacAddressNotFound $caught) {
-            $this->assertSame('Unable to retrieve MAC address from cache', $caught->getMessage());
-            $this->assertSame($exception, $caught->getPrevious());
-        }
     }
 
     public function testAddressUsesRandomNicIfAFunctionIsNotAvailable(): void

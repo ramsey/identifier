@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
     - `TwitterSnowflakeFactory(int $machineId)`
     - `UuidV4Factory`, `UuidV7Factory`, `MicrosoftGuidFactory`, and `Ulid\UlidFactory` have no constructor parameters.
 - **Breaking:** The constructors of `SystemDce` and `SystemNic` have no `$os` parameter. Both classes find the operating system and run its commands themselves.
+- **Breaking:** The constructors of `SystemDce`, `SystemNic`, and `RandomNic` have no `$cache` parameter, and these classes no longer use a PSR-16 cache. Each class looks up or generates its values once in each process. To use a value that you store yourself, pass it to `StaticDce` or `StaticNic`. `StaticNic` sets the multicast bit of the address it is given; to use a hardware address unchanged, implement `Nic`.
 - **Breaking:** `MissingFunction`, `RandomSourceFailure`, and `TimeSourceFailure` have moved to the `Ramsey\Identifier\Exception` namespace.
 - **Breaking:** `RandomSourceFailure` extends `Random\RandomException`, which is not a `RuntimeException`.
 - **Breaking:** `create()` on `UuidV1Factory`, `UuidV2Factory`, and `UuidV6Factory` throws `TimeSourceFailure` when the system's time is before 1582-10-15 00:00:00 UTC or is 5236-03-31 21:21:00 UTC or later.
@@ -50,7 +51,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - **Breaking:** The sequence services `Ramsey\Identifier\Service\Sequence\Sequence`, `FrozenSequence`, `MonotonicSequence`, `RandomSequence`, and `SequenceOverflow` have been removed.
 - **Breaking:** The hash services `Ramsey\Identifier\Service\Hash\Hash`, `FixedHash`, and `Md5Hash` have been removed.
 - **Breaking:** The operating system services `Ramsey\Identifier\Service\Os\Os` and `PhpOs` have been removed.
-- **Breaking:** `Ramsey\Identifier\Service\Cache\InMemoryCache` and `InvalidCacheArgument` have been removed. Pass any PSR-16 cache to `SystemDce`, `SystemNic`, and `RandomNic`.
+- **Breaking:** `Ramsey\Identifier\Service\Cache\InMemoryCache` and `InvalidCacheArgument` have been removed.
+- **Breaking:** `Ramsey\Identifier\Service\Nic\MacAddressNotFound` has been removed.
 - **Breaking:** The `Epoch::ISO_EXTENDED_FORMAT` constant has been removed. Use `DateTimeInterface::RFC3339_EXTENDED`.
 
 ### Fixed

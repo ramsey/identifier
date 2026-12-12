@@ -5,14 +5,11 @@ declare(strict_types=1);
 namespace Ramsey\Test\Identifier\Service\Dce;
 
 use Closure;
-use Exception;
 use LogicException;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
-use Psr\SimpleCache\CacheException;
-use Psr\SimpleCache\CacheInterface;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\MissingFunction;
 use Ramsey\Identifier\Service\Dce\DceIdentifierNotFound;
@@ -109,79 +106,6 @@ class SystemDceTest extends TestCase
         new SystemDce(orgId: 0x100000000);
     }
 
-    public function testGroupIdFromCache(): void
-    {
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->expects('get')->with('__ramsey_id_63ba1027')->andReturn(5001);
-
-        $dce = new SystemDce(cache: $cache);
-
-        $this->assertSame(5001, $dce->groupId());
-
-        // Assert subsequent calls do not attempt to fetch from cache.
-        $this->assertSame(5001, $dce->groupId());
-    }
-
-    public function testGroupIdFromCacheSetsIdentifierOnCache(): void
-    {
-        $this->useSystem('Linux');
-        ReplacedFunctions::returns('posix_getegid', 1000);
-
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->expects('get')->with('__ramsey_id_63ba1027')->andReturnNull();
-        $cache->expects('set')->with('__ramsey_id_63ba1027', 1000)->andReturnTrue();
-
-        $dce = new SystemDce(cache: $cache);
-
-        $this->assertSame(1000, $dce->groupId());
-
-        // Assert subsequent calls do not attempt to fetch from cache.
-        $this->assertSame(1000, $dce->groupId());
-    }
-
-    public function testGroupIdFromCacheThrowsException(): void
-    {
-        $exception = new class extends Exception implements CacheException {
-        };
-
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->expects('get')->with('__ramsey_id_63ba1027')->andThrow($exception);
-
-        $dce = new SystemDce(cache: $cache);
-
-        try {
-            $dce->groupId();
-            $this->fail('Expected ' . DceIdentifierNotFound::class);
-        } catch (DceIdentifierNotFound $caught) {
-            $this->assertSame(self::GROUP_NOT_FOUND, $caught->getMessage());
-            $this->assertSame($exception, $caught->getPrevious());
-        }
-    }
-
-    public function testGroupIdThrowsExceptionWhenIdentifierNotFound(): void
-    {
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->expects('get')->with('__ramsey_id_63ba1027')->andReturn(-1);
-
-        $dce = new SystemDce(cache: $cache);
-
-        try {
-            $dce->groupId();
-            $this->fail('Expected ' . DceIdentifierNotFound::class);
-        } catch (DceIdentifierNotFound $caught) {
-            $this->assertSame(self::GROUP_NOT_FOUND, $caught->getMessage());
-            $this->assertNull($caught->getPrevious());
-        }
-    }
-
-    public function testGroupIdAcceptsZeroFromCache(): void
-    {
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->allows('get')->andReturn(0);
-
-        $this->assertSame(0, (new SystemDce(cache: $cache))->groupId());
-    }
-
     #[TestWith(['Linux', 1000])]
     #[TestWith(['Darwin', 501])]
     #[TestWith(['FreeBSD', 1001])]
@@ -231,6 +155,8 @@ class SystemDceTest extends TestCase
     #[TestWith([" \n"])]
     #[TestWith([null])]
     #[TestWith([false])]
+    #[TestWith(['-1'])]
+    #[TestWith(["-1000\n"])]
     public function testGroupIdNotFoundPosix(string | false | null $output): void
     {
         $this->useSystem('SunOS');
@@ -514,79 +440,6 @@ class SystemDceTest extends TestCase
         ];
     }
 
-    public function testUserIdFromCache(): void
-    {
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->expects('get')->with('__ramsey_id_63e41035')->andReturn(6001);
-
-        $dce = new SystemDce(cache: $cache);
-
-        $this->assertSame(6001, $dce->userId());
-
-        // Assert subsequent calls do not attempt to fetch from cache.
-        $this->assertSame(6001, $dce->userId());
-    }
-
-    public function testUserIdFromCacheSetsIdentifierOnCache(): void
-    {
-        $this->useSystem('Linux');
-        ReplacedFunctions::returns('posix_geteuid', 1000);
-
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->expects('get')->with('__ramsey_id_63e41035')->andReturnNull();
-        $cache->expects('set')->with('__ramsey_id_63e41035', 1000)->andReturnTrue();
-
-        $dce = new SystemDce(cache: $cache);
-
-        $this->assertSame(1000, $dce->userId());
-
-        // Assert subsequent calls do not attempt to fetch from cache.
-        $this->assertSame(1000, $dce->userId());
-    }
-
-    public function testUserIdFromCacheThrowsException(): void
-    {
-        $exception = new class extends Exception implements CacheException {
-        };
-
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->expects('get')->with('__ramsey_id_63e41035')->andThrow($exception);
-
-        $dce = new SystemDce(cache: $cache);
-
-        try {
-            $dce->userId();
-            $this->fail('Expected ' . DceIdentifierNotFound::class);
-        } catch (DceIdentifierNotFound $caught) {
-            $this->assertSame(self::USER_NOT_FOUND, $caught->getMessage());
-            $this->assertSame($exception, $caught->getPrevious());
-        }
-    }
-
-    public function testUserIdThrowsExceptionWhenIdentifierNotFound(): void
-    {
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->expects('get')->with('__ramsey_id_63e41035')->andReturn(-1);
-
-        $dce = new SystemDce(cache: $cache);
-
-        try {
-            $dce->userId();
-            $this->fail('Expected ' . DceIdentifierNotFound::class);
-        } catch (DceIdentifierNotFound $caught) {
-            $this->assertSame(self::USER_NOT_FOUND, $caught->getMessage());
-            $this->assertNull($caught->getPrevious());
-        }
-    }
-
-    public function testUserIdAcceptsZeroFromCache(): void
-    {
-        $cache = $this->mockery(CacheInterface::class);
-        $cache->allows('get')->andReturn(0);
-
-        $this->assertSame(0, (new SystemDce(cache: $cache))->userId());
-    }
-
     #[TestWith(['Linux', 1000])]
     #[TestWith(['Darwin', 501])]
     #[TestWith(['FreeBSD', 1001])]
@@ -636,6 +489,8 @@ class SystemDceTest extends TestCase
     #[TestWith([" \n"])]
     #[TestWith([null])]
     #[TestWith([false])]
+    #[TestWith(['-1'])]
+    #[TestWith(["-1000\n"])]
     public function testUserIdNotFoundPosix(string | false | null $output): void
     {
         $this->useSystem('SunOS');

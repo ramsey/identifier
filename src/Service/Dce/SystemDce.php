@@ -26,8 +26,6 @@ declare(strict_types=1);
 namespace Ramsey\Identifier\Service\Dce;
 
 use Override;
-use Psr\SimpleCache\CacheException;
-use Psr\SimpleCache\CacheInterface;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\MissingFunction;
 use Ramsey\Identifier\Internal\OperatingSystem;
@@ -58,26 +56,6 @@ use const PREG_SPLIT_NO_EMPTY;
 final class SystemDce implements Dce
 {
     /**
-     * The cache key is generated from the Adler-32 checksum of this class name
-     * + "GID"
-     *
-     * ```
-     * hash('adler32', SystemDce::class . 'GID');
-     * ```
-     */
-    private const string GID_CACHE_KEY = '__ramsey_id_63ba1027';
-
-    /**
-     * The cache key is generated from the Adler-32 checksum of this class name
-     * + "UID"
-     *
-     * ```
-     * hash('adler32', SystemDce::class . 'UID');
-     * ```
-     */
-    private const string UID_CACHE_KEY = '__ramsey_id_63e41035';
-
-    /**
      * Pattern to match the SID of a built-in local group, S-1-5-32-RID, or of
      * a group of the machine or of a domain, S-1-5-21-X-Y-Z-RID
      *
@@ -102,16 +80,9 @@ final class SystemDce implements Dce
     /**
      * @param int<0, 4294967295> | null $orgId An organization ID must be
      *     provided if using the {@see self::orgId()} method
-     * @param CacheInterface | null $cache An optional PSR-16 cache instance to
-     *     cache the system IDs for faster lookups. Be aware that use of a
-     *     centralized cache might have unintended consequences if you wish to
-     *     use machine-specific IDs. If you wish for machine-specific IDs, use
-     *     of a machine-local cache, such as APCu, is preferable.
      */
-    public function __construct(
-        private readonly ?int $orgId = null,
-        private readonly ?CacheInterface $cache = null,
-    ) {
+    public function __construct(private readonly ?int $orgId = null)
+    {
         if ($this->orgId !== null && ($this->orgId < 0 || $this->orgId > 0xffffffff)) {
             throw new InvalidArgument('The DCE org ID must be a positive 32-bit integer or null');
         }
@@ -129,8 +100,8 @@ final class SystemDce implements Dce
     {
         if (self::$groupId === null) {
             try {
-                $groupId = $this->getSystemGidFromCache();
-            } catch (CacheException | MissingFunction $exception) {
+                $groupId = $this->getSystemGid();
+            } catch (MissingFunction $exception) {
                 $groupId = null;
             }
 
@@ -173,8 +144,8 @@ final class SystemDce implements Dce
     {
         if (self::$userId === null) {
             try {
-                $userId = $this->getSystemUidFromCache();
-            } catch (CacheException | MissingFunction $exception) {
+                $userId = $this->getSystemUid();
+            } catch (MissingFunction $exception) {
                 $userId = null;
             }
 
@@ -206,8 +177,14 @@ final class SystemDce implements Dce
 
         $gid = trim($this->run('id -g'));
 
+        if ($gid === '') {
+            return null;
+        }
+
+        $gid = (int) $gid;
+
         /** @var int<0, 4294967295> | null */
-        return $gid === '' ? null : (int) $gid;
+        return $gid >= 0 ? $gid : null;
     }
 
     /**
@@ -224,8 +201,14 @@ final class SystemDce implements Dce
 
         $uid = trim($this->run('id -u'));
 
+        if ($uid === '') {
+            return null;
+        }
+
+        $uid = (int) $uid;
+
         /** @var int<0, 4294967295> | null */
-        return $uid === '' ? null : (int) $uid;
+        return $uid >= 0 ? $uid : null;
     }
 
     /**
@@ -244,29 +227,6 @@ final class SystemDce implements Dce
     /**
      * @return int<0, 4294967295> | null
      *
-     * @throws CacheException
-     * @throws MissingFunction
-     */
-    private function getSystemGidFromCache(): ?int
-    {
-        /**
-         * The return value of -1 is useful for testing purposes
-         *
-         * @var int<-1, 4294967295> | null $gid
-         */
-        $gid = $this->cache?->get(self::GID_CACHE_KEY);
-
-        if ($gid === null) {
-            $gid = $this->getSystemGid();
-            $this->cache?->set(self::GID_CACHE_KEY, $gid);
-        }
-
-        return $gid >= 0 ? $gid : null;
-    }
-
-    /**
-     * @return int<0, 4294967295> | null
-     *
      * @throws MissingFunction
      */
     private function getSystemUid(): ?int
@@ -275,29 +235,6 @@ final class SystemDce implements Dce
             'Windows' => $this->getWindowsUid(),
             default => $this->getPosixUid(),
         };
-    }
-
-    /**
-     * @return int<0, 4294967295> | null
-     *
-     * @throws CacheException
-     * @throws MissingFunction
-     */
-    private function getSystemUidFromCache(): ?int
-    {
-        /**
-         * The return value of -1 is useful for testing purposes
-         *
-         * @var int<-1, 4294967295> | null $uid
-         */
-        $uid = $this->cache?->get(self::UID_CACHE_KEY);
-
-        if ($uid === null) {
-            $uid = $this->getSystemUid();
-            $this->cache?->set(self::UID_CACHE_KEY, $uid);
-        }
-
-        return $uid >= 0 ? $uid : null;
     }
 
     /**
