@@ -25,11 +25,11 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Exception;
 
-use RuntimeException;
+use Random\RandomException;
 
 /**
  * Thrown when PHP cannot get random bytes or a random number from the system
  */
-class RandomSourceFailure extends RuntimeException implements IdentifierException
+class RandomSourceFailure extends RandomException implements IdentifierException
 {
 }

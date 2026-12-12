@@ -223,4 +223,14 @@ class UuidV4FactoryTest extends TestCase
             $this->assertSame($failure, $exception->getPrevious());
         }
     }
+
+    public function testCreateThrowsARandomExceptionWhenTheRandomSourceFails(): void
+    {
+        ReplacedFunctions::throws('random_bytes', new RandomException('no random source'));
+
+        $this->expectException(RandomException::class);
+        $this->expectExceptionMessage('Unable to get random bytes from the system');
+
+        $this->factory->create();
+    }
 }
