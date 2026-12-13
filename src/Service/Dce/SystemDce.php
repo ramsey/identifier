@@ -56,6 +56,12 @@ use const PREG_SPLIT_NO_EMPTY;
 final class SystemDce implements Dce
 {
     /**
+     * Pattern to match an identifier a command prints: decimal digits, with no
+     * sign and no leading zero
+     */
+    private const string ID_PATTERN = '/^(?:0|[1-9]\d{0,9})$/D';
+
+    /**
      * Pattern to match the SID of a built-in local group, S-1-5-32-RID, or of
      * a group of the machine or of a domain, S-1-5-21-X-Y-Z-RID
      *
@@ -175,16 +181,7 @@ final class SystemDce implements Dce
             return posix_getegid();
         }
 
-        $gid = trim($this->run('id -g'));
-
-        if ($gid === '') {
-            return null;
-        }
-
-        $gid = (int) $gid;
-
-        /** @var int<0, 4294967295> | null */
-        return $gid >= 0 ? $gid : null;
+        return $this->parseId($this->run('id -g'));
     }
 
     /**
@@ -199,16 +196,7 @@ final class SystemDce implements Dce
             return posix_geteuid();
         }
 
-        $uid = trim($this->run('id -u'));
-
-        if ($uid === '') {
-            return null;
-        }
-
-        $uid = (int) $uid;
-
-        /** @var int<0, 4294967295> | null */
-        return $uid >= 0 ? $uid : null;
+        return $this->parseId($this->run('id -u'));
     }
 
     /**
@@ -334,8 +322,27 @@ final class SystemDce implements Dce
             return null;
         }
 
-        /** @var int<0, 4294967295> */
-        return (int) trim(substr($sid, $lastHyphen + 1));
+        return $this->parseId(substr($sid, $lastHyphen + 1));
+    }
+
+    /**
+     * Returns the identifier in the text a command printed, or null when the
+     * text is not a number from 0 to 4294967295
+     *
+     * @return int<0, 4294967295> | null
+     */
+    private function parseId(string $text): ?int
+    {
+        $text = trim($text);
+
+        if (preg_match(self::ID_PATTERN, $text) !== 1) {
+            return null;
+        }
+
+        $id = (int) $text;
+
+        /** @var int<0, 4294967295> | null */
+        return $id <= 0xffffffff ? $id : null;
     }
 
     /**

@@ -157,6 +157,14 @@ class SystemDceTest extends TestCase
     #[TestWith([false])]
     #[TestWith(['-1'])]
     #[TestWith(["-1000\n"])]
+    #[TestWith(["sh: id: command not found\n"])]
+    #[TestWith(['12abc'])]
+    #[TestWith(['1.5'])]
+    #[TestWith(['+42'])]
+    #[TestWith(['042'])]
+    #[TestWith(["42\n43\n"])]
+    #[TestWith(['4294967296'])]
+    #[TestWith(['99999999999999999999'])]
     public function testGroupIdNotFoundPosix(string | false | null $output): void
     {
         $this->useSystem('SunOS');
@@ -491,6 +499,14 @@ class SystemDceTest extends TestCase
     #[TestWith([false])]
     #[TestWith(['-1'])]
     #[TestWith(["-1000\n"])]
+    #[TestWith(["sh: id: command not found\n"])]
+    #[TestWith(['12abc'])]
+    #[TestWith(['1.5'])]
+    #[TestWith(['+42'])]
+    #[TestWith(['042'])]
+    #[TestWith(["42\n43\n"])]
+    #[TestWith(['4294967296'])]
+    #[TestWith(['99999999999999999999'])]
     public function testUserIdNotFoundPosix(string | false | null $output): void
     {
         $this->useSystem('SunOS');
@@ -616,10 +632,22 @@ class SystemDceTest extends TestCase
                 'whoamiResponse' => '"Cora Rumble","S-345"',
                 'expectedId' => 345,
             ],
+            [
+                'whoamiResponse' => '"Cora Rumble","S-1-5-21-1-2-3-0"',
+                'expectedId' => 0,
+            ],
+            [
+                'whoamiResponse' => '"Cora Rumble","S-1-5-21-1-2-3-4294967295"',
+                'expectedId' => 4294967295,
+            ],
 
             // These should all fail with an exception:
             ['whoamiResponse' => ''],
             ['whoamiResponse' => '"Cora Rumble","345"'],
+            ['whoamiResponse' => '"Cora Rumble","S-"'],
+            ['whoamiResponse' => '"Cora Rumble","S-1-5-21-1-2-3-54x"'],
+            ['whoamiResponse' => '"Cora Rumble","S-1-5-21-1-2-3-0513"'],
+            ['whoamiResponse' => '"Cora Rumble","S-1-5-21-1-2-3-4294967296"'],
         ];
     }
 

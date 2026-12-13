@@ -62,6 +62,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - `UntypedUuid::getVariant()` returns `Variant::Ncs` for the Nil UUID and `Variant::Future` for the Max UUID, as `NilUuid` and `MaxUuid` do.
 - `create()` on `UuidV1Factory`, `UuidV2Factory`, and `UuidV6Factory` throws `InvalidArgument` with a message that names the address when a `Nic` returns an address that is not 1 to 12 hexadecimal characters.
 - `MicrosoftGuid::getLocalDomain()` throws `NotConvertible` for a version 2 GUID with a local domain value that is not a `DceDomain` case.
+- `SystemDce` throws `DceIdentifierNotFound` when a command prints something other than a user or group identifier, such as an error message.
 - `Ulid\UlidFactory::createFromString()` returns a `NilUlid` for a Nil ULID written with the letter `O` in place of the digit `0`.
 - Snowflake timestamps stay correct after a factory creates more Snowflakes in one millisecond than its sequence can count.
 
