@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ramsey\Test\Identifier\Ulid;
 
+use Closure;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
@@ -526,5 +527,42 @@ class UlidTest extends TestCase
 
         $this->assertSame($expectedBytes, $uuid->toBytes());
         $this->assertFalse($ulid->equals($uuid));
+    }
+
+    public function testGeneratedStringCreatorCreatesTheUlidTheConstructorCreates(): void
+    {
+        $string = '01HF7YAT3V0X5G28T5CY4TQKFF';
+
+        $ulid = $this->creator()($string);
+        $expected = new Ulid($string);
+
+        $this->assertInstanceOf(Ulid::class, $ulid);
+        $this->assertSame($string, $ulid->toString());
+        $this->assertTrue($ulid->equals($expected));
+        $this->assertSame($expected->toBytes(), $ulid->toBytes());
+    }
+
+    public function testGeneratedStringCreatorReturnsTheSameFunctionForAClass(): void
+    {
+        $this->assertSame($this->creator(), $this->creator());
+    }
+
+    public function testAUlidFromAGeneratedStringIsTheSameAfterSerialization(): void
+    {
+        $ulid = $this->creator()('01HF7YAT3V0X5G28T5CY4TQKFF');
+        $unserialized = unserialize(serialize($ulid));
+
+        $this->assertInstanceOf(Ulid::class, $unserialized);
+        $this->assertTrue($ulid->equals($unserialized));
+        $this->assertSame($ulid->toString(), $unserialized->toString());
+    }
+
+    /**
+     * @return Closure(non-empty-string): Ulid
+     */
+    private function creator(): Closure
+    {
+        /** @var Closure(non-empty-string): Ulid */
+        return Closure::bind(static fn (): Closure => Ulid::generatedStringCreator(), null, Ulid::class)();
     }
 }

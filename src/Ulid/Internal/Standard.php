@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Ulid\Internal;
 
+use Closure;
 use DateTimeImmutable;
 use Identifier\Identifier;
 use Override;
@@ -37,7 +38,9 @@ use Ramsey\Identifier\Internal\UnixTime;
 use Ramsey\Identifier\Ulid;
 use Ramsey\Identifier\Uuid\UntypedUuid;
 use Ramsey\Identifier\Uuid\UuidV7;
+use ReflectionClass;
 
+use function assert;
 use function bin2hex;
 use function hex2bin;
 use function intdiv;
@@ -318,5 +321,34 @@ trait Standard
     private function sortKeyFromString(string $value): ?string
     {
         return CrockfordBase32::decode($value);
+    }
+
+    /**
+     * Returns the function that creates the ULID from the 26 characters that
+     * a factory of this package has built
+     *
+     * @return Closure(non-empty-string): static
+     */
+    private static function generatedStringCreator(): Closure
+    {
+        /** @var (Closure(non-empty-string): static) | null $creator */
+        static $creator = null;
+
+        if ($creator === null) {
+            /** @var static $prototype */
+            $prototype = (new ReflectionClass(static::class))->newInstanceWithoutConstructor();
+
+            $creator = static function (string $string) use ($prototype): static {
+                assert($string !== '');
+
+                $ulid = clone $prototype;
+                $ulid->ulid = $string; // @phpstan-ignore property.readOnlyAssignNotInConstructor
+                $ulid->string = $string;
+
+                return $ulid;
+            };
+        }
+
+        return $creator;
     }
 }

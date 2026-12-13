@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Ramsey\Test\Identifier\Uuid\Internal;
 
+use Closure;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\NodeBasedUuid;
+use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\UuidV1;
 use Ramsey\Identifier\Uuid\UuidV3;
 use Ramsey\Identifier\Uuid\UuidV4;
@@ -215,6 +217,51 @@ class FromRawBytesTest extends TestCase
         $this->assertSame($firstHexadecimal, $first->toHexadecimal());
         $this->assertSame($firstBytes, $first->toBytes());
         $this->assertSame(sprintf('00000000-0000-%x000-8000-000000000000', $version->value), $firstString);
+    }
+
+    /**
+     * @param class-string<UuidV1 | UuidV3 | UuidV4 | UuidV5 | UuidV6 | UuidV7 | UuidV8> $class
+     */
+    #[DataProvider('classProvider')]
+    public function testGeneratedStringCreatorCreatesTheUuidTheConstructorCreates(string $class, Version $version): void
+    {
+        $string = sprintf('27433d43-011d-%xa6a-9161-1550863792c9', $version->value);
+
+        $uuid = $this->creator($class)($string);
+        $expected = new $class($string);
+
+        $this->assertInstanceOf($class, $uuid);
+        $this->assertSame($string, $uuid->toString());
+        $this->assertTrue($uuid->equals($expected));
+        $this->assertSame($expected->toBytes(), $uuid->toBytes());
+    }
+
+    public function testGeneratedStringCreatorReturnsTheSameFunctionForAClass(): void
+    {
+        $this->assertSame($this->creator(UuidV4::class), $this->creator(UuidV4::class));
+        $this->assertNotSame($this->creator(UuidV4::class), $this->creator(UuidV7::class));
+        $this->assertInstanceOf(UuidV7::class, $this->creator(UuidV7::class)('018b6f5c-1a2b-7c3d-8e4f-0a1b2c3d4e5f'));
+    }
+
+    public function testAUuidFromAGeneratedStringIsTheSameAfterSerialization(): void
+    {
+        $uuid = $this->creator(UuidV4::class)('27433d43-011d-4a6a-9161-1550863792c9');
+        $unserialized = unserialize(serialize($uuid));
+
+        $this->assertInstanceOf(UuidV4::class, $unserialized);
+        $this->assertTrue($uuid->equals($unserialized));
+        $this->assertSame($uuid->toString(), $unserialized->toString());
+    }
+
+    /**
+     * @param class-string<UuidV1 | UuidV3 | UuidV4 | UuidV5 | UuidV6 | UuidV7 | UuidV8> $class
+     *
+     * @return Closure(non-empty-string): Uuid
+     */
+    private function creator(string $class): Closure
+    {
+        /** @var Closure(non-empty-string): Uuid */
+        return Closure::bind(static fn (): Closure => $class::generatedStringCreator(), null, $class)();
     }
 
     /**

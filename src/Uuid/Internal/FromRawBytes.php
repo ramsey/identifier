@@ -25,9 +25,11 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Uuid\Internal;
 
+use Closure;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use ReflectionClass;
 
+use function assert;
 use function chr;
 use function strlen;
 
@@ -88,5 +90,34 @@ trait FromRawBytes
         $uuid->uuid = $versioned; // @phpstan-ignore property.readOnlyAssignNotInConstructor
 
         return $uuid;
+    }
+
+    /**
+     * Returns the function that creates the UUID from the standard string
+     * representation that a factory of this package has built
+     *
+     * @return Closure(non-empty-string): static
+     */
+    private static function generatedStringCreator(): Closure
+    {
+        /** @var (Closure(non-empty-string): static) | null $creator */
+        static $creator = null;
+
+        if ($creator === null) {
+            /** @var static $prototype */
+            $prototype = (new ReflectionClass(static::class))->newInstanceWithoutConstructor();
+
+            $creator = static function (string $string) use ($prototype): static {
+                assert($string !== '');
+
+                $uuid = clone $prototype;
+                $uuid->uuid = $string; // @phpstan-ignore property.readOnlyAssignNotInConstructor
+                $uuid->string = $string;
+
+                return $uuid;
+            };
+        }
+
+        return $creator;
     }
 }
