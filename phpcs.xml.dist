@@ -35,7 +35,7 @@
         <exclude-pattern>src/Snowflake/Internal/CountsSequences.php</exclude-pattern>
         <exclude-pattern>src/Snowflake/Internal/SystemTime.php</exclude-pattern>
         <exclude-pattern>src/Snowflake/MastodonSnowflakeFactory.php</exclude-pattern>
-        <exclude-pattern>src/Uuid/Internal/GeneratesGregorianBytes.php</exclude-pattern>
+        <exclude-pattern>src/Uuid/Internal/GeneratesGregorianString.php</exclude-pattern>
         <exclude-pattern>src/Uuid/MicrosoftGuidFactory.php</exclude-pattern>
         <exclude-pattern>src/Uuid/UuidV2Factory.php</exclude-pattern>
         <exclude-pattern>src/Uuid/UuidV4Factory.php</exclude-pattern>

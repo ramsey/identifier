@@ -36,12 +36,13 @@ use Ramsey\Identifier\Service\Nic\RandomNic;
 use Ramsey\Identifier\Service\Nic\StaticNic;
 use Random\RandomException;
 
-use function pack;
+use function bin2hex;
+use function sprintf;
 
 /**
- * Generates the 16 bytes of a version 1 or version 6 UUID, without the version
- * and the variant: a 60-bit timestamp in 100-nanosecond intervals since the
- * Gregorian epoch, a 14-bit clock sequence, and a 48-bit node
+ * Generates the standard string representation of a version 1 or version 6
+ * UUID: a 60-bit timestamp in 100-nanosecond intervals since the Gregorian
+ * epoch, a 14-bit clock sequence, and a 48-bit node
  *
  * Every class that uses this trait shares one timestamp and one clock sequence
  * in a process. A timestamp made from the system's time is always greater than
@@ -64,7 +65,7 @@ use function pack;
  * @link https://www.rfc-editor.org/rfc/rfc9562#section-5.1 RFC 9562, section 5.1. UUID Version 1
  * @link https://www.rfc-editor.org/rfc/rfc9562#section-5.6 RFC 9562, section 5.6. UUID Version 6
  */
-trait GeneratesGregorianBytes
+trait GeneratesGregorianString
 {
     /**
      * The largest value of the 60-bit timestamp
@@ -83,12 +84,12 @@ trait GeneratesGregorianBytes
     private readonly bool $hasMicrotime;
 
     /**
-     * The node address last used, kept with its bytes since it is nearly
-     * always the same one; null until the first UUID
+     * The node address last used, kept with its 12 hexadecimal characters
+     * since it is nearly always the same one; null until the first UUID
      */
     private ?string $lastNode = null;
 
-    private string $lastNodeBytes = '';
+    private string $lastNodeHexadecimal = '';
 
     /**
      * @param Nic $nic A NIC that provides the system MAC address value;
@@ -102,7 +103,7 @@ trait GeneratesGregorianBytes
     }
 
     /**
-     * Returns the bytes for the system's time, or for the date-time when the
+     * Returns the string for the system's time, or for the date-time when the
      * caller passes one
      *
      * @param Nic | int<0, 281474976710655> | non-empty-string | null $node The
@@ -124,7 +125,7 @@ trait GeneratesGregorianBytes
      *     the timestamp or is not a time at all, or if the timestamp would
      *     have to move past the end of that range
      */
-    private function gregorianBytes(
+    private function gregorianString(
         Nic | int | string | null $node,
         ?int $clockSequence,
         ?DateTimeInterface $dateTime,
@@ -139,7 +140,7 @@ trait GeneratesGregorianBytes
         }
 
         if ($node !== $this->lastNode) {
-            $this->lastNodeBytes = Binary::getNodeBytes($node);
+            $this->lastNodeHexadecimal = bin2hex(Binary::getNodeBytes($node));
             $this->lastNode = $node;
         }
 
@@ -151,26 +152,33 @@ trait GeneratesGregorianBytes
             $clockSequence ??= $this->randomClockSequence();
         }
 
-        // pack() writes the last 16 bits of the clock sequence, and the
-        // variant replaces the first two of them, so the UUID has the last 14
-        // bits of any integer the caller passes.
+        // The fourth group is the two bits of the variant and then the last 14
+        // bits of any integer the caller passes as the clock sequence.
         if ($reordered) {
-            // The first 48 bits of the timestamp, four bits for the version,
-            // and its last 12 bits.
+            // The first 32 bits of the timestamp, its next 16 bits, and the
+            // version followed by the last 12 bits of the timestamp.
 
             /** @var non-empty-string */
-            return pack('Jn', $intervals >> 12 << 16 | $intervals & 0x0fff, $clockSequence) . $this->lastNodeBytes;
+            return sprintf(
+                '%08x-%04x-6%03x-%04x-',
+                $intervals >> 28,
+                $intervals >> 12 & 0xffff,
+                $intervals & 0x0fff,
+                $clockSequence & 0x3fff | 0x8000,
+            ) . $this->lastNodeHexadecimal;
         }
 
-        // The last 32 bits of the timestamp, its middle 16 bits, four bits for
-        // the version, and its first 12 bits.
+        // The last 32 bits of the timestamp, its middle 16 bits, and the
+        // version followed by the first 12 bits of the timestamp.
 
         /** @var non-empty-string */
-        return pack(
-            'Jn',
-            ($intervals & 0xffffffff) << 32 | $intervals >> 16 & 0xffff0000 | $intervals >> 48,
-            $clockSequence,
-        ) . $this->lastNodeBytes;
+        return sprintf(
+            '%08x-%04x-1%03x-%04x-',
+            $intervals & 0xffffffff,
+            $intervals >> 32 & 0xffff,
+            $intervals >> 48,
+            $clockSequence & 0x3fff | 0x8000,
+        ) . $this->lastNodeHexadecimal;
     }
 
     /**

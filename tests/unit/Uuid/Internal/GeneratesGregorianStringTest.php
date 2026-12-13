@@ -29,7 +29,7 @@ use const NAN;
 /**
  * Tests the trait through the version 1 and version 6 UUID factories
  */
-class GeneratesGregorianBytesTest extends TestCase
+class GeneratesGregorianStringTest extends TestCase
 {
     private const string NODE = '3d1239b4f540';
 
@@ -410,7 +410,7 @@ class GeneratesGregorianBytesTest extends TestCase
         }
     }
 
-    public function testNodeBytesFollowTheNodeOfEachCall(): void
+    public function testNodeFollowsTheNodeOfEachCall(): void
     {
         $this->times(1700000000.0);
 

@@ -40,6 +40,21 @@ class UuidV1FactoryTest extends TestCase
         $this->assertSame('00000000-0000-1000-9234-010000000000', $uuid->toString());
     }
 
+    public function testCreateReturnsAUuidTheConstructorAccepts(): void
+    {
+        $uuids = [
+            $this->factory->create(),
+            $this->factory->create('0102030405ff', 0x1ffff, new DateTimeImmutable('2022-09-25 17:32:12.294208')),
+        ];
+
+        foreach ($uuids as $uuid) {
+            $copy = new UuidV1($uuid->toString());
+
+            $this->assertTrue($copy->equals($uuid));
+            $this->assertSame($uuid->toBytes(), $copy->toBytes());
+        }
+    }
+
     public function testCreateWithClockSequence(): void
     {
         $uuid = $this->factory->create(clockSequence: 0x3321);

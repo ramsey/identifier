@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Uuid;
 
+use Closure;
 use DateTimeInterface;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
@@ -32,7 +33,7 @@ use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Service\Nic\Nic;
 use Ramsey\Identifier\TimeBasedUuidFactory;
-use Ramsey\Identifier\Uuid\Internal\GeneratesGregorianBytes;
+use Ramsey\Identifier\Uuid\Internal\GeneratesGregorianString;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 
 use function strlen;
@@ -42,8 +43,13 @@ use function strlen;
  */
 final class UuidV6Factory implements TimeBasedUuidFactory
 {
-    use GeneratesGregorianBytes;
+    use GeneratesGregorianString;
     use StandardFactory;
+
+    /**
+     * @var (Closure(non-empty-string): UuidV6) | null
+     */
+    private ?Closure $fromGeneratedString = null;
 
     /**
      * @param Nic | int<0, 281474976710655> | non-empty-string | null $node The
@@ -66,7 +72,11 @@ final class UuidV6Factory implements TimeBasedUuidFactory
         ?int $clockSequence = null,
         ?DateTimeInterface $dateTime = null,
     ): UuidV6 {
-        return UuidV6::fromRawBytes($this->gregorianBytes($node, $clockSequence, $dateTime, true));
+        return ($this->fromGeneratedString ??= Closure::bind(
+            static fn (): Closure => UuidV6::generatedStringCreator(),
+            null,
+            UuidV6::class,
+        )())($this->gregorianString($node, $clockSequence, $dateTime, true));
     }
 
     /**
