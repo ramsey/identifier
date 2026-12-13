@@ -49,7 +49,7 @@ final class UuidV6Factory implements TimeBasedUuidFactory
     /**
      * @var (Closure(non-empty-string): UuidV6) | null
      */
-    private ?Closure $fromGeneratedString = null;
+    private static ?Closure $fromGeneratedString = null;
 
     /**
      * @param Nic | int<0, 281474976710655> | non-empty-string | null $node The
@@ -72,7 +72,7 @@ final class UuidV6Factory implements TimeBasedUuidFactory
         ?int $clockSequence = null,
         ?DateTimeInterface $dateTime = null,
     ): UuidV6 {
-        return ($this->fromGeneratedString ??= Closure::bind(
+        return (self::$fromGeneratedString ??= Closure::bind(
             static fn (): Closure => UuidV6::generatedStringCreator(),
             null,
             UuidV6::class,

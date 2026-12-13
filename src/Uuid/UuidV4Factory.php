@@ -55,7 +55,7 @@ final class UuidV4Factory implements UuidFactoryInterface
     /**
      * @var (Closure(non-empty-string): UuidV4) | null
      */
-    private ?Closure $fromGeneratedString = null;
+    private static ?Closure $fromGeneratedString = null;
 
     /**
      * @throws RandomSourceFailure if PHP cannot get random bytes from the
@@ -76,7 +76,7 @@ final class UuidV4Factory implements UuidFactoryInterface
         $string[14] = '4';
         $string[19] = self::VARIANT[$string[19]];
 
-        return ($this->fromGeneratedString ??= Closure::bind(
+        return (self::$fromGeneratedString ??= Closure::bind(
             static fn (): Closure => UuidV4::generatedStringCreator(),
             null,
             UuidV4::class,

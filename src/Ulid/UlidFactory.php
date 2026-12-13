@@ -79,7 +79,7 @@ final class UlidFactory implements UlidFactoryInterface
     /**
      * @var (Closure(non-empty-string): Ulid) | null
      */
-    private ?Closure $fromGeneratedString = null;
+    private static ?Closure $fromGeneratedString = null;
 
     /**
      * @throws RandomSourceFailure
@@ -249,7 +249,7 @@ final class UlidFactory implements UlidFactoryInterface
      */
     private function fromSequence(MonotonicSequence $sequence): Ulid
     {
-        return ($this->fromGeneratedString ??= Closure::bind(
+        return (self::$fromGeneratedString ??= Closure::bind(
             static fn (): Closure => Ulid::generatedStringCreator(),
             null,
             Ulid::class,

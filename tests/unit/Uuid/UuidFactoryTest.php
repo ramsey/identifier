@@ -30,9 +30,11 @@ use Ramsey\Identifier\Uuid\Version;
 use Ramsey\Test\Identifier\TestCase;
 use ReflectionObject;
 
+use function serialize;
 use function sprintf;
 use function str_ends_with;
 use function substr;
+use function unserialize;
 
 use const PHP_INT_MAX;
 
@@ -719,6 +721,23 @@ class UuidFactoryTest extends TestCase
         }
 
         return $built;
+    }
+
+    public function testAFactoryThatHasCreatedUuidsMayBeSerialized(): void
+    {
+        $factory = new UuidFactory();
+        $factory->v1();
+        $factory->v4();
+        $factory->v6();
+        $factory->v7();
+
+        $unserialized = unserialize(serialize($factory));
+
+        $this->assertInstanceOf(UuidFactory::class, $unserialized);
+        $this->assertSame(Version::GregorianTime, $unserialized->v1()->getVersion());
+        $this->assertSame(Version::Random, $unserialized->v4()->getVersion());
+        $this->assertSame(Version::ReorderedGregorianTime, $unserialized->v6()->getVersion());
+        $this->assertSame(Version::UnixTime, $unserialized->v7()->getVersion());
     }
 
     public function testNicAndDceMayBeNull(): void

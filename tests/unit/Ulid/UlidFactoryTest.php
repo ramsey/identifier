@@ -23,9 +23,11 @@ use Ramsey\Test\Identifier\TestCase;
 use Random\RandomException;
 
 use function gmdate;
+use function serialize;
 use function sprintf;
 use function str_repeat;
 use function substr;
+use function unserialize;
 
 use const PHP_INT_MAX;
 
@@ -74,6 +76,17 @@ class UlidFactoryTest extends TestCase
 
         $this->assertTrue($fromString->equals($ulid));
         $this->assertSame($ulid->toBytes(), $fromString->toBytes());
+    }
+
+    public function testAFactoryThatHasCreatedAUlidMayBeSerialized(): void
+    {
+        $dateTime = new DateTimeImmutable('@1700000000.123456');
+        $this->factory->create();
+
+        $unserialized = unserialize(serialize($this->factory));
+
+        $this->assertInstanceOf(UlidFactory::class, $unserialized);
+        $this->assertStringStartsWith('01HF7YAT3V', $unserialized->createFromDateTime($dateTime)->toString());
     }
 
     public function testCreateThrowsWhenTheRandomSourceFails(): void

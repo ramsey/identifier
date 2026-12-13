@@ -59,7 +59,7 @@ final class UuidV7Factory implements TimeBasedUuidFactory
     /**
      * @var (Closure(non-empty-string): UuidV7) | null
      */
-    private ?Closure $fromGeneratedString = null;
+    private static ?Closure $fromGeneratedString = null;
 
     /**
      * @param DateTimeInterface | null $dateTime A date-time to use when
@@ -79,7 +79,7 @@ final class UuidV7Factory implements TimeBasedUuidFactory
         $millisecond = $sequence->millisecond;
         $counter = $sequence->counter;
 
-        return ($this->fromGeneratedString ??= Closure::bind(
+        return (self::$fromGeneratedString ??= Closure::bind(
             static fn (): Closure => UuidV7::generatedStringCreator(),
             null,
             UuidV7::class,
