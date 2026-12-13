@@ -10,12 +10,14 @@ use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Ulid\UlidFactory;
+use Ramsey\Identifier\Uuid\UuidV7;
 use Ramsey\Identifier\Uuid\UuidV7Factory;
 use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
 use Random\RandomException;
 
 use function gmdate;
+use function str_repeat;
 use function substr;
 
 class UuidV7FactoryTest extends TestCase
@@ -53,6 +55,38 @@ class UuidV7FactoryTest extends TestCase
         $uuid = $this->factory->create(new DateTimeImmutable('@1700000000.123456'));
 
         $this->assertSame('018bcfe5-687b-774b-bfff-ffffffffffff', $uuid->toString());
+    }
+
+    public function testCreateReturnsAUuidTheConstructorAccepts(): void
+    {
+        $uuids = [
+            $this->factory->create(),
+            $this->factory->create(new DateTimeImmutable('2022-09-25 17:32:12.294208')),
+        ];
+
+        foreach ($uuids as $uuid) {
+            $copy = new UuidV7($uuid->toString());
+
+            $this->assertTrue($copy->equals($uuid));
+            $this->assertSame($uuid->toBytes(), $copy->toBytes());
+        }
+    }
+
+    public function testCreateFormatsTheLargestTimestampAndCounter(): void
+    {
+        ReplacedFunctions::replace('random_bytes', static fn (int $length): string => str_repeat("\xff", $length));
+
+        $dateTime = new DateTimeImmutable('@281474976710.655999');
+
+        // The first UUID for this date-time has the fraction 4091. Each later
+        // UUID for the same date-time overflows the counter, so the fraction
+        // moves up by one. The fifth UUID has the largest fraction, 4095.
+        for ($i = 0; $i < 5; $i++) {
+            $uuid = $this->factory->create($dateTime);
+        }
+
+        $this->assertSame('ffffffff-ffff-7fff-bfff-ffffffffffff', $uuid->toString());
+        $this->assertSame("\xff\xff\xff\xff\xff\xff\x7f\xff\xbf\xff\xff\xff\xff\xff\xff\xff", $uuid->toBytes());
     }
 
     public function testCreateThrowsWhenTheRandomSourceFails(): void

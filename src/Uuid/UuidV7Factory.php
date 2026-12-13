@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Uuid;
 
+use Closure;
 use DateTimeInterface;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
@@ -34,6 +35,7 @@ use Ramsey\Identifier\Internal\GeneratesMonotonicBytes;
 use Ramsey\Identifier\TimeBasedUuidFactory;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 
+use function sprintf;
 use function strlen;
 
 /**
@@ -55,6 +57,11 @@ final class UuidV7Factory implements TimeBasedUuidFactory
     use StandardFactory;
 
     /**
+     * @var (Closure(non-empty-string): UuidV7) | null
+     */
+    private ?Closure $fromGeneratedString = null;
+
+    /**
      * @param DateTimeInterface | null $dateTime A date-time to use when
      *     creating the identifier
      *
@@ -65,11 +72,25 @@ final class UuidV7Factory implements TimeBasedUuidFactory
     #[Override]
     public function create(?DateTimeInterface $dateTime = null): UuidV7
     {
-        if ($dateTime === null) {
-            return UuidV7::fromRawBytes($this->monotonicBytes());
-        }
+        $sequence = $dateTime === null
+            ? $this->nextForSystemTime()
+            : $this->nextForDateTime($dateTime, 'Unix Epoch time UUIDs');
 
-        return UuidV7::fromRawBytes($this->monotonicBytesForDateTime($dateTime, 'Unix Epoch time UUIDs'));
+        $millisecond = $sequence->millisecond;
+        $counter = $sequence->counter;
+
+        return ($this->fromGeneratedString ??= Closure::bind(
+            static fn (): Closure => UuidV7::generatedStringCreator(),
+            null,
+            UuidV7::class,
+        )())(sprintf(
+            '%08x-%04x-7%03x-%04x-%012x',
+            $millisecond >> 16,
+            $millisecond & 0xffff,
+            $sequence->fraction,
+            0x8000 | $counter >> 48,
+            $counter & 0xffffffffffff,
+        ));
     }
 
     /**
