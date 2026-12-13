@@ -28,6 +28,7 @@ namespace Ramsey\Identifier\Uuid\Internal;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Internal\Integer128;
 use Ramsey\Identifier\Internal\IntegerString;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\Version;
 
@@ -88,7 +89,7 @@ trait StandardFactory
             // A negative integer string is an integer, so it is refused below
             // as a negative int is.
             if (!IntegerString::isValid($identifier) && !IntegerString::isNegative($identifier)) {
-                throw new InvalidArgument(sprintf('Invalid integer: "%s"', $identifier));
+                throw new InvalidArgument(sprintf('Invalid integer: "%s"', ReadableValue::ofString($identifier)));
             }
 
             try {

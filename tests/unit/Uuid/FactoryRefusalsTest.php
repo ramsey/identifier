@@ -6,6 +6,7 @@ namespace Ramsey\Test\Identifier\Uuid;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Uuid\MicrosoftGuidFactory;
 use Ramsey\Identifier\Uuid\UuidV1Factory;
 use Ramsey\Identifier\Uuid\UuidV2Factory;
@@ -47,7 +48,7 @@ class FactoryRefusalsTest extends TestCase
         $this->assertRefusal(self::NOT_BYTES, static fn () => $factory->createFromBytes($bytes . "\x00"));
         $this->assertRefusal(self::NOT_BYTES, static fn () => $factory->createFromBytes($refused));
         $this->assertRefusal(
-            sprintf('Invalid %s: "%s"', $kind, $bytes),
+            sprintf('Invalid %s: "%s"', $kind, ReadableValue::ofBytes($bytes)),
             static fn () => $factory->createFromBytes($bytes),
         );
     }
@@ -76,7 +77,7 @@ class FactoryRefusalsTest extends TestCase
 
         foreach ([$hexadecimal, strtoupper($hexadecimal)] as $value) {
             $this->assertRefusal(
-                sprintf('Invalid %s: "%s"', $kind, $value),
+                sprintf('Invalid %s: "%s"', $kind, ReadableValue::ofIdentifier($value)),
                 static fn () => $factory->createFromHexadecimal($value),
             );
         }
@@ -108,7 +109,7 @@ class FactoryRefusalsTest extends TestCase
 
         foreach ([$refused, strtoupper($refused)] as $value) {
             $this->assertRefusal(
-                sprintf('Invalid %s: "%s"', $kind, $value),
+                sprintf('Invalid %s: "%s"', $kind, ReadableValue::ofIdentifier($value)),
                 static fn () => $factory->createFromString($value),
             );
         }
@@ -161,7 +162,7 @@ class FactoryRefusalsTest extends TestCase
 
         foreach (['', 'foobar', '+1', '01', '1.0', '1e3', ' 1', "1\n", '0x1f', '-', '-01'] as $value) {
             $exception = $this->assertRefusal(
-                sprintf('Invalid integer: "%s"', $value),
+                sprintf('Invalid integer: "%s"', ReadableValue::ofString($value)),
                 /** @phpstan-ignore argument.type (the factory must refuse a string that is not an integer) */
                 static fn () => $factory->createFromInteger($value),
             );

@@ -8,6 +8,7 @@ use Brick\Math\BigInteger;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Uuid\MicrosoftGuidFactory;
 use Ramsey\Identifier\Uuid\UuidFactory;
 use Ramsey\Identifier\Uuid\UuidV1;
@@ -109,7 +110,7 @@ class MicrosoftGuidFactoryTest extends TestCase
     {
         $this->expectException(InvalidArgument::class);
         $this->expectExceptionMessage(
-            "Invalid Microsoft GUID: \"\xff\xff\xff\xff\xff\xff\xff\x4f\xef\xff\xff\xff\xff\xff\xff\xff\"",
+            'Invalid Microsoft GUID: "\xff\xff\xff\xff\xff\xff\xff\x4f\xef\xff\xff\xff\xff\xff\xff\xff"',
         );
 
         $this->factory->createFromBytes("\xff\xff\xff\xff\xff\xff\xff\x4f\xef\xff\xff\xff\xff\xff\xff\xff");
@@ -144,7 +145,7 @@ class MicrosoftGuidFactoryTest extends TestCase
     public function testCreateFromIntegerThrowsExceptionForStringThatIsNotAnInteger(string $input): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf('Invalid integer: "%s"', $input));
+        $this->expectExceptionMessage(sprintf('Invalid integer: "%s"', ReadableValue::ofString($input)));
 
         /** @phpstan-ignore argument.type */
         $this->factory->createFromInteger($input);

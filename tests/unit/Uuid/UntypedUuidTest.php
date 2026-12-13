@@ -378,6 +378,14 @@ class UntypedUuidTest extends TestCase
         ];
     }
 
+    public function testConstructorShowsANullByteAsAnEscape(): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('Invalid UUID: "foobar\x00"');
+
+        new Uuid\UntypedUuid("foobar\x00");
+    }
+
     public function testUntypedUuidThrowsExceptionForInvalidValue(): void
     {
         $this->expectException(InvalidArgument::class);

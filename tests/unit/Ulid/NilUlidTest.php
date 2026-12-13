@@ -8,6 +8,7 @@ use DateTimeInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Ulid;
 use Ramsey\Identifier\Ulid\NilUlid;
 use Ramsey\Identifier\Uuid\NilUuid;
@@ -45,7 +46,7 @@ class NilUlidTest extends TestCase
     public function testConstructorThrowsExceptionForInvalidUlid(string $value): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf('Invalid Nil ULID: "%s"', $value));
+        $this->expectExceptionMessage(sprintf('Invalid Nil ULID: "%s"', ReadableValue::ofIdentifier($value)));
 
         new Ulid\NilUlid($value);
     }

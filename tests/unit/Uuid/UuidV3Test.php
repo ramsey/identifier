@@ -7,6 +7,7 @@ namespace Ramsey\Test\Identifier\Uuid;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\UuidV3;
 use Ramsey\Identifier\Uuid\Variant;
@@ -46,7 +47,7 @@ class UuidV3Test extends TestCase
     public function testConstructorThrowsExceptionForInvalidUuid(string $value): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf('Invalid version 3 UUID: "%s"', $value));
+        $this->expectExceptionMessage(sprintf('Invalid version 3 UUID: "%s"', ReadableValue::ofIdentifier($value)));
 
         new Uuid\UuidV3($value);
     }

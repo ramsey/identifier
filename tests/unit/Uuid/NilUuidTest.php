@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\NilUuid;
 use Ramsey\Identifier\Uuid\Variant;
@@ -46,7 +47,7 @@ class NilUuidTest extends TestCase
     public function testConstructorThrowsExceptionForInvalidUuid(string $value): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf('Invalid Nil UUID: "%s"', $value));
+        $this->expectExceptionMessage(sprintf('Invalid Nil UUID: "%s"', ReadableValue::ofIdentifier($value)));
 
         new Uuid\NilUuid($value);
     }

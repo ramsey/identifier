@@ -26,6 +26,7 @@ declare(strict_types=1);
 namespace Ramsey\Identifier\Ulid;
 
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Ulid as UlidInterface;
 use Ramsey\Identifier\Ulid\Internal\Standard;
 
@@ -67,7 +68,7 @@ final class MaxUlid implements UlidInterface
         };
 
         if (!$isMax) {
-            throw new InvalidArgument(sprintf('Invalid Max ULID: "%s"', $ulid));
+            throw new InvalidArgument(sprintf('Invalid Max ULID: "%s"', ReadableValue::ofIdentifier($ulid)));
         }
 
         $this->ulid = $ulid;

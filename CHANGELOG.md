@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - **Breaking:** The values of the `NamespaceId` cases are the 16 bytes of each namespace UUID, not its string form. `uuid()` returns the namespace as a `Uuid`.
 - A version 1 or version 6 UUID that `create()` makes from the system's time has a later timestamp than the one made before it, even when the system's clock stands still or moves backward. This holds across every `UuidV1Factory` and `UuidV6Factory` in a process.
 - The factories and `RandomNic` throw `RandomSourceFailure` when PHP cannot get random bytes or a random number from the system.
+- Exception messages show the bytes and unprintable characters of a value they repeat as escapes, such as `\x01\x02\x03`.
 - `compareTo()` on every identifier returns -1, 0, or 1.
 - `getDateTime()` on a Snowflake returns a date-time for every Snowflake and every epoch offset and does not throw `NotConvertible`.
 - `Epoch::toIso8601()` writes the UTC offset as `+00:00`.

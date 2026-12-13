@@ -99,7 +99,7 @@ final class IntegerString
     {
         foreach ([$first, $second] as $value) {
             if (!self::isValid($value)) {
-                throw new InvalidArgument(sprintf('Invalid integer: "%s"', $value));
+                throw new InvalidArgument(sprintf('Invalid integer: "%s"', ReadableValue::ofString($value)));
             }
         }
 

@@ -30,6 +30,7 @@ use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Internal\Integer128;
 use Ramsey\Identifier\Internal\IntegerString;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Service\Dce\DceIdentifierNotFound;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\Internal\Validation;
@@ -111,7 +112,7 @@ final class UuidFactory implements UuidFactoryInterface
         }
 
         if (!IntegerString::isValid($identifier)) {
-            throw new InvalidArgument(sprintf('Invalid integer: "%s"', $identifier));
+            throw new InvalidArgument(sprintf('Invalid integer: "%s"', ReadableValue::ofString($identifier)));
         }
 
         try {
@@ -227,7 +228,10 @@ final class UuidFactory implements UuidFactoryInterface
                 36 => $this->createFromString($namespace),
                 32 => $this->createFromHexadecimal($namespace),
                 16 => $this->createFromBytes($namespace),
-                default => throw new InvalidArgument(sprintf('Invalid UUID namespace: "%s"', $namespace)),
+                default => throw new InvalidArgument(sprintf(
+                    'Invalid UUID namespace: "%s"',
+                    ReadableValue::ofString($namespace),
+                )),
             };
         }
 
@@ -259,7 +263,10 @@ final class UuidFactory implements UuidFactoryInterface
                 36 => $this->createFromString($namespace),
                 32 => $this->createFromHexadecimal($namespace),
                 16 => $this->createFromBytes($namespace),
-                default => throw new InvalidArgument(sprintf('Invalid UUID namespace: "%s"', $namespace)),
+                default => throw new InvalidArgument(sprintf(
+                    'Invalid UUID namespace: "%s"',
+                    ReadableValue::ofString($namespace),
+                )),
             };
         }
 

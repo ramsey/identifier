@@ -10,6 +10,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Ulid\MaxUlid;
 use Ramsey\Identifier\Ulid\NilUlid;
 use Ramsey\Identifier\Ulid\Ulid;
@@ -261,7 +262,7 @@ class UlidFactoryTest extends TestCase
     public function testCreateFromIntegerThrowsExceptionForInvalidInteger(int | string $input): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf('Invalid integer: "%s"', $input));
+        $this->expectExceptionMessage(sprintf('Invalid integer: "%s"', ReadableValue::ofString((string) $input)));
 
         /** @phpstan-ignore-next-line */
         $this->factory->createFromInteger($input);

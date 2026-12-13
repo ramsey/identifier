@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Snowflake\DiscordSnowflake;
 use Ramsey\Identifier\Snowflake\MastodonSnowflake;
 use Ramsey\Identifier\Snowflake\MastodonSnowflakeFactory;
@@ -42,7 +43,7 @@ class MastodonSnowflakeTest extends TestCase
     public function testConstructorThrowsExceptionForInvalidSnowflake(int | string $value): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf('Invalid Snowflake: "%s"', $value));
+        $this->expectExceptionMessage(sprintf('Invalid Snowflake: "%s"', ReadableValue::ofString((string) $value)));
 
         new MastodonSnowflake($value);
     }

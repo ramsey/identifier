@@ -28,6 +28,7 @@ namespace Ramsey\Identifier\Uuid;
 use Override;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\Internal\Standard;
 
@@ -53,7 +54,7 @@ final class MaxUuid implements Uuid
     public function __construct(private readonly string $uuid = self::MAX)
     {
         if (!$this->isValid($this->uuid)) {
-            throw new InvalidArgument(sprintf('Invalid Max UUID: "%s"', $this->uuid));
+            throw new InvalidArgument(sprintf('Invalid Max UUID: "%s"', ReadableValue::ofIdentifier($this->uuid)));
         }
     }
 

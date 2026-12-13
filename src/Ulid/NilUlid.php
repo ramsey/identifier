@@ -26,6 +26,7 @@ declare(strict_types=1);
 namespace Ramsey\Identifier\Ulid;
 
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Ulid as UlidInterface;
 use Ramsey\Identifier\Ulid\Internal\Standard;
 
@@ -56,7 +57,7 @@ final class NilUlid implements UlidInterface
             && $ulid !== '00000000000000000000000000'
             && $ulid !== '00000000000000000000000000000000'
         ) {
-            throw new InvalidArgument(sprintf('Invalid Nil ULID: "%s"', $ulid));
+            throw new InvalidArgument(sprintf('Invalid Nil ULID: "%s"', ReadableValue::ofIdentifier($ulid)));
         }
 
         $this->ulid = $ulid;

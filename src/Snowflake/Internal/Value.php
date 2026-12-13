@@ -29,6 +29,7 @@ use Identifier\Identifier;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Internal\ComparesBySortKey;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Snowflake;
 
 use function is_int;
@@ -115,7 +116,7 @@ trait Value
             }
         }
 
-        throw new InvalidArgument(sprintf('Invalid Snowflake: "%s"', $snowflake));
+        throw new InvalidArgument(sprintf('Invalid Snowflake: "%s"', ReadableValue::ofString((string) $snowflake)));
     }
 
     #[Override]

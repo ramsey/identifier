@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\NonstandardUuid;
 use Ramsey\Identifier\Uuid\Variant;
@@ -39,6 +40,16 @@ class NonstandardUuidTest extends TestCase
         $this->uuidWithBytes = new Uuid\NonstandardUuid(self::UUID_NONSTANDARD_BYTES);
     }
 
+    public function testConstructorShowsBytesAsEscapes(): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage(
+            'Invalid nonstandard UUID: "\x27\x43\x3d\x43\x01\x1d\x4a\x6a\xa1\x61\x15\x50\x86\x37\x92\xc9"',
+        );
+
+        new Uuid\NonstandardUuid("\x27\x43\x3d\x43\x01\x1d\x4a\x6a\xa1\x61\x15\x50\x86\x37\x92\xc9");
+    }
+
     /**
      * @param non-empty-string $value
      */
@@ -46,7 +57,7 @@ class NonstandardUuidTest extends TestCase
     public function testConstructorThrowsExceptionForInvalidUuid(string $value): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf('Invalid nonstandard UUID: "%s"', $value));
+        $this->expectExceptionMessage(sprintf('Invalid nonstandard UUID: "%s"', ReadableValue::ofIdentifier($value)));
 
         new Uuid\NonstandardUuid($value);
     }
@@ -596,7 +607,7 @@ class NonstandardUuidTest extends TestCase
     public function testInvalidNonstandard(string $uuid): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage("Invalid nonstandard UUID: \"$uuid\"");
+        $this->expectExceptionMessage(sprintf('Invalid nonstandard UUID: "%s"', ReadableValue::ofIdentifier($uuid)));
 
         new Uuid\NonstandardUuid($uuid);
     }

@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Internal\Integer128;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Test\Identifier\TestCase;
 use Random\Engine\Mt19937;
 use Random\Randomizer;
@@ -188,7 +189,7 @@ class Integer128Test extends TestCase
     public function testFromDecimalRefusesAValueThatIsNotDecimalDigits(string $method, string $value): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf('Invalid integer: "%s"', $value));
+        $this->expectExceptionMessage(sprintf('Invalid integer: "%s"', ReadableValue::ofString($value)));
 
         Integer128::{$method}($value);
     }

@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Service\Nic\Nic;
 use Ramsey\Identifier\Service\Nic\StaticNic;
 use Ramsey\Identifier\Uuid\UuidV1;
@@ -104,7 +105,7 @@ class UuidV1FactoryTest extends TestCase
     {
         $this->expectException(InvalidArgument::class);
         $this->expectExceptionMessage(
-            "Invalid version 1 UUID: \"\xff\xff\xff\xff\xff\xff\x2f\xff\x8f\xff\xff\xff\xff\xff\xff\xff\"",
+            'Invalid version 1 UUID: "\xff\xff\xff\xff\xff\xff\x2f\xff\x8f\xff\xff\xff\xff\xff\xff\xff"',
         );
 
         $this->factory->createFromBytes("\xff\xff\xff\xff\xff\xff\x2f\xff\x8f\xff\xff\xff\xff\xff\xff\xff");
@@ -287,7 +288,10 @@ class UuidV1FactoryTest extends TestCase
         $nic->expects('address')->twice()->andReturn($address);
 
         $factory = new UuidV1Factory(nic: $nic);
-        $message = sprintf('The node address must be 1 to 12 hexadecimal characters; received "%s"', $address);
+        $message = sprintf(
+            'The node address must be 1 to 12 hexadecimal characters; received "%s"',
+            ReadableValue::ofString($address),
+        );
 
         try {
             $this->callWithoutPhpErrors(static fn (): UuidV1 => $factory->create());

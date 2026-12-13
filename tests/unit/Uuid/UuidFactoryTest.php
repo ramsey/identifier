@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Service\Nic\StaticNic;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\DceDomain;
@@ -274,7 +275,7 @@ class UuidFactoryTest extends TestCase
     public function testCreateFromIntegerThrowsExceptionForInvalidInteger(int | string $input): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf('Invalid integer: "%s"', $input));
+        $this->expectExceptionMessage(sprintf('Invalid integer: "%s"', ReadableValue::ofString((string) $input)));
 
         /** @phpstan-ignore-next-line */
         $this->factory->createFromInteger($input);
@@ -564,6 +565,22 @@ class UuidFactoryTest extends TestCase
         $this->factory->v3('foobar', '');
     }
 
+    public function testUuid3ShowsANamespaceThatIsNotUtf8AsEscapes(): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('Invalid UUID namespace: "caf\xe9"');
+
+        $this->factory->v3("caf\xe9", '');
+    }
+
+    public function testUuid3ShowsAUtf8NamespaceAsGiven(): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('Invalid UUID namespace: "café"');
+
+        $this->factory->v3('café', '');
+    }
+
     public function testUuid3WithNamespaceId(): void
     {
         $uuid = $this->factory->v3(NamespaceId::Url, 'https://www.php.net');
@@ -600,6 +617,14 @@ class UuidFactoryTest extends TestCase
         $this->expectExceptionMessage('Invalid UUID namespace: "foobar"');
 
         $this->factory->v5('foobar', '');
+    }
+
+    public function testUuid5ShowsANamespaceThatIsNotUtf8AsEscapes(): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('Invalid UUID namespace: "caf\xe9"');
+
+        $this->factory->v5("caf\xe9", '');
     }
 
     public function testUuid5WithNamespaceId(): void

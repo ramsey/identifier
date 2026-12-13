@@ -7,6 +7,7 @@ namespace Ramsey\Test\Identifier\Internal;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Internal\IntegerString;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Test\Identifier\TestCase;
 
 use const PHP_INT_MAX;
@@ -145,6 +146,14 @@ class IntegerStringTest extends TestCase
         ];
     }
 
+    public function testCompareShowsANullByteAsAnEscape(): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('Invalid integer: "1\x00"');
+
+        IntegerString::compare("1\x00", '1');
+    }
+
     #[DataProvider('compareInvalidProvider')]
     public function testCompareThrowsExceptionForStringThatIsNotAnInteger(
         string $a,
@@ -152,7 +161,7 @@ class IntegerStringTest extends TestCase
         string $invalid,
     ): void {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage('Invalid integer: "' . $invalid . '"');
+        $this->expectExceptionMessage('Invalid integer: "' . ReadableValue::ofString($invalid) . '"');
 
         IntegerString::compare($a, $b);
     }
@@ -177,7 +186,7 @@ class IntegerStringTest extends TestCase
     public function testFitsNativeIntegerThrowsExceptionForStringThatIsNotAnInteger(string $value): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage('Invalid integer: "' . $value . '"');
+        $this->expectExceptionMessage('Invalid integer: "' . ReadableValue::ofString($value) . '"');
 
         IntegerString::fitsNativeInteger($value);
     }

@@ -8,6 +8,7 @@ use DateTimeInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Ulid;
 use Ramsey\Identifier\Ulid\MaxUlid;
 use Ramsey\Identifier\Uuid\MaxUuid;
@@ -45,7 +46,7 @@ class MaxUlidTest extends TestCase
     public function testConstructorThrowsExceptionForInvalidUlid(string $value): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf('Invalid Max ULID: "%s"', $value));
+        $this->expectExceptionMessage(sprintf('Invalid Max ULID: "%s"', ReadableValue::ofIdentifier($value)));
 
         new Ulid\MaxUlid($value);
     }

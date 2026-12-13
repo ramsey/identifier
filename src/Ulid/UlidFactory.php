@@ -33,6 +33,7 @@ use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Internal\GeneratesMonotonicBytes;
 use Ramsey\Identifier\Internal\Integer128;
 use Ramsey\Identifier\Internal\IntegerString;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\UlidFactory as UlidFactoryInterface;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\Internal\Binary;
@@ -158,7 +159,7 @@ final class UlidFactory implements UlidFactoryInterface
         }
 
         if (!IntegerString::isValid($identifier)) {
-            throw new InvalidArgument(sprintf('Invalid integer: "%s"', $identifier));
+            throw new InvalidArgument(sprintf('Invalid integer: "%s"', ReadableValue::ofString($identifier)));
         }
 
         try {

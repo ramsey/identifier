@@ -28,6 +28,7 @@ namespace Ramsey\Identifier\Uuid;
 use Override;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\Internal\Standard;
 
@@ -63,7 +64,10 @@ final class NonstandardUuid implements Uuid
     public function __construct(private readonly string $uuid)
     {
         if (!$this->isValid($this->uuid)) {
-            throw new InvalidArgument(sprintf('Invalid nonstandard UUID: "%s"', $this->uuid));
+            throw new InvalidArgument(sprintf(
+                'Invalid nonstandard UUID: "%s"',
+                ReadableValue::ofIdentifier($this->uuid),
+            ));
         }
 
         $this->variant = $this->getVariantFromUuid($this->uuid);

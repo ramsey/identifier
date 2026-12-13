@@ -306,7 +306,7 @@ final class Integer128
         $length = strlen($value);
 
         if ($length === 0 || strspn($value, self::DIGITS) !== $length) {
-            throw new InvalidArgument(sprintf('Invalid integer: "%s"', $value));
+            throw new InvalidArgument(sprintf('Invalid integer: "%s"', ReadableValue::ofString($value)));
         }
 
         if ($length <= self::MAX_LENGTH) {

@@ -7,6 +7,7 @@ namespace Ramsey\Test\Identifier\Uuid;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Uuid\UuidV4Factory;
 use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
@@ -42,7 +43,7 @@ class UuidV4FactoryTest extends TestCase
     {
         $this->expectException(InvalidArgument::class);
         $this->expectExceptionMessage(
-            "Invalid version 4 UUID: \"\xff\xff\xff\xff\xff\xff\x1f\xff\x8f\xff\xff\xff\xff\xff\xff\xff\"",
+            'Invalid version 4 UUID: "\xff\xff\xff\xff\xff\xff\x1f\xff\x8f\xff\xff\xff\xff\xff\xff\xff"',
         );
 
         $this->factory->createFromBytes("\xff\xff\xff\xff\xff\xff\x1f\xff\x8f\xff\xff\xff\xff\xff\xff\xff");
@@ -75,7 +76,7 @@ class UuidV4FactoryTest extends TestCase
     public function testCreateFromIntegerThrowsExceptionForStringThatIsNotAnInteger(string $input): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf('Invalid integer: "%s"', $input));
+        $this->expectExceptionMessage(sprintf('Invalid integer: "%s"', ReadableValue::ofString($input)));
 
         /** @phpstan-ignore argument.type */
         $this->factory->createFromInteger($input);

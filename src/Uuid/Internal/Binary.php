@@ -26,6 +26,7 @@ declare(strict_types=1);
 namespace Ramsey\Identifier\Uuid\Internal;
 
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\MicrosoftGuid;
 use Ramsey\Identifier\Uuid\Variant;
@@ -113,7 +114,7 @@ final class Binary
         if ($length === 0 || $length > 12 || strspn($node, Mask::HEX) !== $length) {
             throw new InvalidArgument(sprintf(
                 'The node address must be 1 to 12 hexadecimal characters; received "%s"',
-                $node,
+                ReadableValue::ofString($node),
             ));
         }
 

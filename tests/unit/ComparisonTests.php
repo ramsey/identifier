@@ -7,6 +7,7 @@ namespace Ramsey\Test\Identifier;
 use Identifier\Identifier;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Identifier\Exception\NotComparable;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Snowflake;
 use Ramsey\Identifier\Ulid;
 use Ramsey\Identifier\Uuid;
@@ -276,7 +277,7 @@ trait ComparisonTests
 
     private static function stringMessage(string $value): string
     {
-        return sprintf('Comparison with the string "%s" is not supported', $value);
+        return sprintf('Comparison with the string "%s" is not supported', ReadableValue::ofString($value));
     }
 
     private static function typeMessage(string $type): string

@@ -112,7 +112,10 @@ trait ComparesBySortKey
                 return strcmp($this->getSortKey(), $sortKey) <=> 0;
             }
 
-            throw new NotComparable(sprintf('Comparison with the string "%s" is not supported', $other));
+            throw new NotComparable(sprintf(
+                'Comparison with the string "%s" is not supported',
+                ReadableValue::ofString($other),
+            ));
         }
 
         throw new NotComparable(

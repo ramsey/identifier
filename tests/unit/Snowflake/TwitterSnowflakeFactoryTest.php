@@ -11,6 +11,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Snowflake\Epoch;
 use Ramsey\Identifier\Snowflake\TwitterSnowflakeFactory;
 use Ramsey\Test\Identifier\ReplacedFunctions;
@@ -160,7 +161,7 @@ class TwitterSnowflakeFactoryTest extends TestCase
     public function testCreateFromIntegerThrowsExceptionForInvalidInteger(int | string $input): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf('Invalid Snowflake: "%s"', $input));
+        $this->expectExceptionMessage(sprintf('Invalid Snowflake: "%s"', ReadableValue::ofString((string) $input)));
 
         /** @phpstan-ignore-next-line */
         $this->factory->createFromInteger($input);

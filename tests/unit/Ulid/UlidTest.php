@@ -7,6 +7,7 @@ namespace Ramsey\Test\Identifier\Ulid;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Ulid\MaxUlid;
 use Ramsey\Identifier\Ulid\NilUlid;
 use Ramsey\Identifier\Ulid\Ulid;
@@ -48,7 +49,7 @@ class UlidTest extends TestCase
     public function testConstructorThrowsExceptionForInvalidUlid(string $value): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf('Invalid ULID: "%s"', $value));
+        $this->expectExceptionMessage(sprintf('Invalid ULID: "%s"', ReadableValue::ofString($value)));
 
         new Ulid($value);
     }
@@ -455,7 +456,7 @@ class UlidTest extends TestCase
     public function testConstructorRefusesAStringOfTheRightLengthWithOtherCharacters(string $value): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf('Invalid ULID: "%s"', $value));
+        $this->expectExceptionMessage(sprintf('Invalid ULID: "%s"', ReadableValue::ofString($value)));
 
         new Ulid($value);
     }

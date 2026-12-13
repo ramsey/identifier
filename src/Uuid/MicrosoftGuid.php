@@ -31,6 +31,7 @@ use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\NotComparable;
 use Ramsey\Identifier\Exception\NotConvertible;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\NodeBasedUuid;
 use Ramsey\Identifier\TimeBasedUuid;
 use Ramsey\Identifier\Uuid\Internal\Binary;
@@ -107,7 +108,7 @@ final class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
             $variant = ord($this->uuid[8]) >> 5;
 
             if ($version === null || $variant < 4 || $variant > 6) {
-                throw new InvalidArgument(sprintf('Invalid Microsoft GUID: "%s"', $this->uuid));
+                throw new InvalidArgument(sprintf('Invalid Microsoft GUID: "%s"', ReadableValue::ofBytes($this->uuid)));
             }
 
             $this->variant = $variant === 6 ? Variant::Microsoft : Variant::Rfc;
@@ -128,7 +129,7 @@ final class MicrosoftGuid implements NodeBasedUuid, TimeBasedUuid
         // is using MicrosoftGuid, it's because they know the bytes of the time
         // fields are stored in "native" (little-endian) byte order.
         if ($version === null || ($variant !== Variant::Microsoft && $variant !== Variant::Rfc)) {
-            throw new InvalidArgument(sprintf('Invalid Microsoft GUID: "%s"', $this->uuid));
+            throw new InvalidArgument(sprintf('Invalid Microsoft GUID: "%s"', ReadableValue::ofString($this->uuid)));
         }
 
         $this->variant = $variant;

@@ -7,6 +7,7 @@ namespace Ramsey\Test\Identifier\Uuid\Internal;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\Internal\Binary;
 use Ramsey\Identifier\Uuid\MicrosoftGuid;
@@ -293,6 +294,16 @@ class BinaryTest extends TestCase
         $this->assertSame($expectedHexadecimal, bin2hex(Binary::getNodeBytes($node)));
     }
 
+    public function testGetNodeBytesShowsANullByteAsAnEscape(): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage(
+            'The node address must be 1 to 12 hexadecimal characters; received "12\x00"',
+        );
+
+        Binary::getNodeBytes("12\x00");
+    }
+
     #[TestWith([''])]
     #[TestWith(['0123456789abc'])]
     #[TestWith(['0123456789abcdef0123456789abcdef'])]
@@ -305,7 +316,10 @@ class BinaryTest extends TestCase
     ): void {
         $this->expectException(InvalidArgument::class);
         $this->expectExceptionMessage(
-            sprintf('The node address must be 1 to 12 hexadecimal characters; received "%s"', $node),
+            sprintf(
+                'The node address must be 1 to 12 hexadecimal characters; received "%s"',
+                ReadableValue::ofString($node),
+            ),
         );
 
         $this->callWithoutPhpErrors(static fn (): string => Binary::getNodeBytes($node));

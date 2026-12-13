@@ -11,6 +11,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\NotConvertible;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\DceDomain;
 use Ramsey\Identifier\Uuid\MicrosoftGuid;
@@ -53,7 +54,7 @@ class MicrosoftGuidTest extends TestCase
     public function testConstructorThrowsExceptionForInvalidGuid(string $value): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf('Invalid Microsoft GUID: "%s"', $value));
+        $this->expectExceptionMessage(sprintf('Invalid Microsoft GUID: "%s"', ReadableValue::ofIdentifier($value)));
 
         new Uuid\MicrosoftGuid($value);
     }
@@ -930,7 +931,7 @@ class MicrosoftGuidTest extends TestCase
 
         if ($version === null || $variant === null) {
             $this->expectException(InvalidArgument::class);
-            $this->expectExceptionMessage(sprintf('Invalid Microsoft GUID: "%s"', $bytes));
+            $this->expectExceptionMessage(sprintf('Invalid Microsoft GUID: "%s"', ReadableValue::ofIdentifier($bytes)));
         }
 
         $guid = new MicrosoftGuid($bytes);

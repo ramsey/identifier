@@ -7,6 +7,8 @@ namespace Ramsey\Test\Identifier\Uuid;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Exception\NotComparable;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\UuidV4;
 use Ramsey\Identifier\Uuid\Variant;
@@ -39,6 +41,28 @@ class UuidV4Test extends TestCase
         $this->uuidWithBytes = new Uuid\UuidV4(self::UUID_V4_BYTES);
     }
 
+    public function testConstructorShowsBytesAsEscapes(): void
+    {
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage(
+            'Invalid version 4 UUID: "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10"',
+        );
+
+        new Uuid\UuidV4("\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10");
+    }
+
+    public function testCompareToShowsANewlineAsAnEscape(): void
+    {
+        $uuid = new Uuid\UuidV4('27433d43-011d-4a6a-a161-1550863792c9');
+
+        $this->expectException(NotComparable::class);
+        $this->expectExceptionMessage(
+            'Comparison with the string "27433d43-011d-4a6a-a161-1550863792c9\x0a" is not supported',
+        );
+
+        $uuid->compareTo("27433d43-011d-4a6a-a161-1550863792c9\n");
+    }
+
     /**
      * @param non-empty-string $value
      */
@@ -46,7 +70,7 @@ class UuidV4Test extends TestCase
     public function testConstructorThrowsExceptionForInvalidUuid(string $value): void
     {
         $this->expectException(InvalidArgument::class);
-        $this->expectExceptionMessage(sprintf('Invalid version 4 UUID: "%s"', $value));
+        $this->expectExceptionMessage(sprintf('Invalid version 4 UUID: "%s"', ReadableValue::ofIdentifier($value)));
 
         new Uuid\UuidV4($value);
     }

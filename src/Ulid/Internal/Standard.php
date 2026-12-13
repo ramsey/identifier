@@ -32,6 +32,7 @@ use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\NotComparable;
 use Ramsey\Identifier\Internal\ComparesBySortKey;
 use Ramsey\Identifier\Internal\Integer128;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Internal\UnixTime;
 use Ramsey\Identifier\Ulid;
 use Ramsey\Identifier\Uuid\UntypedUuid;
@@ -126,7 +127,7 @@ trait Standard
                 break;
         }
 
-        throw new InvalidArgument(sprintf('Invalid ULID: "%s"', $ulid));
+        throw new InvalidArgument(sprintf('Invalid ULID: "%s"', ReadableValue::ofString($ulid)));
     }
 
     /**

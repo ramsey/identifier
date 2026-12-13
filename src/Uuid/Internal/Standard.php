@@ -31,6 +31,7 @@ use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\NotComparable;
 use Ramsey\Identifier\Internal\ComparesBySortKey;
 use Ramsey\Identifier\Internal\Integer128;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\Variant;
 
@@ -93,7 +94,7 @@ trait Standard
             throw new InvalidArgument(sprintf(
                 'Invalid version %d UUID: "%s"',
                 $this->getVersion()->value,
-                $this->uuid,
+                ReadableValue::ofIdentifier($this->uuid),
             ));
         }
     }

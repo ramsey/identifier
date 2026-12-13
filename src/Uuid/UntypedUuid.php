@@ -30,6 +30,7 @@ use Override;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\NotConvertible;
+use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\NodeBasedUuid;
 use Ramsey\Identifier\TimeBasedUuid;
 use Ramsey\Identifier\Uuid;
@@ -78,7 +79,7 @@ final class UntypedUuid implements NodeBasedUuid, TimeBasedUuid
     public function __construct(private readonly string $uuid)
     {
         if (!$this->hasValidFormat($this->uuid)) {
-            throw new InvalidArgument(sprintf('Invalid UUID: "%s"', $this->uuid));
+            throw new InvalidArgument(sprintf('Invalid UUID: "%s"', ReadableValue::ofString($this->uuid)));
         }
     }
 
