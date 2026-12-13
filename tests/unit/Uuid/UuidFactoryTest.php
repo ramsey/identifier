@@ -28,8 +28,10 @@ use Ramsey\Identifier\Uuid\UuidV7;
 use Ramsey\Identifier\Uuid\UuidV8;
 use Ramsey\Identifier\Uuid\Version;
 use Ramsey\Test\Identifier\TestCase;
+use ReflectionObject;
 
 use function sprintf;
+use function str_ends_with;
 use function substr;
 
 use const PHP_INT_MAX;
@@ -685,26 +687,38 @@ class UuidFactoryTest extends TestCase
     public function testBuildsAVersionFactoryOnlyWhenItIsNeeded(): void
     {
         $factory = new UuidFactory();
-        $unused = new UuidFactory();
-        $used = new UuidFactory();
-        $used->v4();
 
-        $this->assertEquals($unused, $factory);
+        $this->assertSame([], $this->builtVersionFactories($factory));
 
         $factory->createFromString('27433d43-011d-4a6a-9161-1550863792c9');
         $factory->max();
         $factory->nil();
 
-        $this->assertEquals($unused, $factory);
+        $this->assertSame([], $this->builtVersionFactories($factory));
 
         $factory->v4();
 
-        $this->assertNotEquals($unused, $factory);
-        $this->assertEquals($used, $factory);
+        $this->assertSame(['v4Factory'], $this->builtVersionFactories($factory));
 
         $factory->create();
 
-        $this->assertEquals($used, $factory);
+        $this->assertSame(['v4Factory'], $this->builtVersionFactories($factory));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function builtVersionFactories(UuidFactory $factory): array
+    {
+        $built = [];
+
+        foreach ((new ReflectionObject($factory))->getProperties() as $property) {
+            if (str_ends_with($property->getName(), 'Factory') && $property->getValue($factory) !== null) {
+                $built[] = $property->getName();
+            }
+        }
+
+        return $built;
     }
 
     public function testNicAndDceMayBeNull(): void

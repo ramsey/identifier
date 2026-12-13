@@ -8,11 +8,14 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Internal\ReadableValue;
+use Ramsey\Identifier\Uuid\UuidV4;
 use Ramsey\Identifier\Uuid\UuidV4Factory;
 use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
 use Random\RandomException;
 
+use function dechex;
+use function hex2bin;
 use function sprintf;
 
 class UuidV4FactoryTest extends TestCase
@@ -186,29 +189,61 @@ class UuidV4FactoryTest extends TestCase
         ];
     }
 
-    public function testCreateSetsTheVersionAndVariantOn16RandomBytes(): void
+    public function testCreateSetsTheVersionAndVariantOn18RandomBytes(): void
     {
         $lengths = [];
         ReplacedFunctions::replace('random_bytes', static function (int $length) use (&$lengths): string {
             $lengths[] = $length;
 
-            return "\x01\x02\x03\x04\x05\x06\xf7\x08\xff\x0a\x0b\x0c\x0d\x0e\x0f\x10";
+            return "\x01\x02\x03\x04\x05\x06\x07\x08\x09\xfa\x0b\x0c\x0d\x0e\x0f\x10\x11\x12";
         });
 
-        $this->assertSame('01020304-0506-4708-bf0a-0b0c0d0e0f10', $this->factory->create()->toString());
-        $this->assertSame([16], $lengths);
+        $this->assertSame('01020304-5060-4809-a0b0-0d0e0f101112', $this->factory->create()->toString());
+        $this->assertSame([18], $lengths);
     }
 
     public function testCreateDrawsNewRandomBytesForEachUuid(): void
     {
         ReplacedFunctions::returns(
             'random_bytes',
-            "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00",
-            "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff",
+            "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00",
+            "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff",
         );
 
         $this->assertSame('00000000-0000-4000-8000-000000000000', $this->factory->create()->toString());
         $this->assertSame('ffffffff-ffff-4fff-bfff-ffffffffffff', $this->factory->create()->toString());
+    }
+
+    #[DataProvider('variantDigitProvider')]
+    public function testCreateSetsTheVariantForEveryDigit(string $digit, string $expected): void
+    {
+        ReplacedFunctions::returns('random_bytes', hex2bin('0000000000000000000' . $digit . '0000000000000000'));
+
+        $this->assertSame($expected, $this->factory->create()->toString()[19]);
+    }
+
+    /**
+     * @return list<array{digit: string, expected: string}>
+     */
+    public static function variantDigitProvider(): array
+    {
+        $expected = ['8', '9', 'a', 'b', '8', '9', 'a', 'b', '8', '9', 'a', 'b', '8', '9', 'a', 'b'];
+        $cases = [];
+
+        foreach ($expected as $value => $character) {
+            $cases[] = ['digit' => dechex($value), 'expected' => $character];
+        }
+
+        return $cases;
+    }
+
+    public function testCreateReturnsAUuidTheConstructorAccepts(): void
+    {
+        $uuid = $this->factory->create();
+        $copy = new UuidV4($uuid->toString());
+
+        $this->assertTrue($copy->equals($uuid));
+        $this->assertSame($uuid->toBytes(), $copy->toBytes());
     }
 
     public function testCreateThrowsWhenTheRandomSourceFails(): void

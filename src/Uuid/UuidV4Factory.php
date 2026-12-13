@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Uuid;
 
+use Closure;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
@@ -32,6 +33,7 @@ use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 use Ramsey\Identifier\UuidFactory as UuidFactoryInterface;
 use Random\RandomException;
 
+use function bin2hex;
 use function strlen;
 
 /**
@@ -42,6 +44,20 @@ final class UuidV4Factory implements UuidFactoryInterface
     use StandardFactory;
 
     /**
+     * For each hexadecimal digit, the digit that has the variant in its first
+     * two bits and the same last two bits
+     */
+    private const array VARIANT = [
+        '8', '9', 'a', 'b', '8', '9', 'a', 'b', '8', '9',
+        'a' => 'a', 'b' => 'b', 'c' => '8', 'd' => '9', 'e' => 'a', 'f' => 'b',
+    ];
+
+    /**
+     * @var (Closure(non-empty-string): UuidV4) | null
+     */
+    private ?Closure $fromGeneratedString = null;
+
+    /**
      * @throws RandomSourceFailure if PHP cannot get random bytes from the
      *     system
      */
@@ -49,12 +65,22 @@ final class UuidV4Factory implements UuidFactoryInterface
     public function create(): UuidV4
     {
         try {
-            $bytes = random_bytes(16);
+            $string = bin2hex(random_bytes(18));
         } catch (RandomException $exception) {
             throw new RandomSourceFailure('Unable to get random bytes from the system', previous: $exception);
         }
 
-        return UuidV4::fromRawBytes($bytes);
+        // Eighteen bytes make 36 characters. Four of them become the dashes,
+        // one the version, and one has its first two bits set to the variant.
+        $string[8] = $string[13] = $string[18] = $string[23] = '-';
+        $string[14] = '4';
+        $string[19] = self::VARIANT[$string[19]];
+
+        return ($this->fromGeneratedString ??= Closure::bind(
+            static fn (): Closure => UuidV4::generatedStringCreator(),
+            null,
+            UuidV4::class,
+        )())($string);
     }
 
     /**
