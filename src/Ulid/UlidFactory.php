@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Ulid;
 
+use Closure;
 use DateTimeInterface;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
@@ -33,7 +34,9 @@ use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Internal\GeneratesMonotonicBytes;
 use Ramsey\Identifier\Internal\Integer128;
 use Ramsey\Identifier\Internal\IntegerString;
+use Ramsey\Identifier\Internal\MonotonicSequence;
 use Ramsey\Identifier\Internal\ReadableValue;
+use Ramsey\Identifier\Ulid\Internal\CrockfordBase32;
 use Ramsey\Identifier\UlidFactory as UlidFactoryInterface;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\Internal\Binary;
@@ -74,13 +77,18 @@ final class UlidFactory implements UlidFactoryInterface
     private const string NIL_STRING = '00000000000000000000000000';
 
     /**
+     * @var (Closure(non-empty-string): Ulid) | null
+     */
+    private ?Closure $fromGeneratedString = null;
+
+    /**
      * @throws RandomSourceFailure
      * @throws TimeSourceFailure
      */
     #[Override]
     public function create(): Ulid
     {
-        return new Ulid($this->monotonicBytes());
+        return $this->fromSequence($this->nextForSystemTime());
     }
 
     /**
@@ -112,7 +120,7 @@ final class UlidFactory implements UlidFactoryInterface
     #[Override]
     public function createFromDateTime(DateTimeInterface $dateTime): Ulid
     {
-        return new Ulid($this->monotonicBytesForDateTime($dateTime, 'ULIDs'));
+        return $this->fromSequence($this->nextForDateTime($dateTime, 'ULIDs'));
     }
 
     /**
@@ -231,5 +239,20 @@ final class UlidFactory implements UlidFactoryInterface
     public function nil(): NilUlid
     {
         return new NilUlid();
+    }
+
+    /**
+     * Returns the ULID for the timestamp, fraction, and counter of the sequence
+     */
+    private function fromSequence(MonotonicSequence $sequence): Ulid
+    {
+        return ($this->fromGeneratedString ??= Closure::bind(
+            static fn (): Closure => Ulid::generatedStringCreator(),
+            null,
+            Ulid::class,
+        )())(CrockfordBase32::encodeIntegers(
+            $sequence->millisecond << 16 | $sequence->fraction,
+            $sequence->counter,
+        ));
     }
 }

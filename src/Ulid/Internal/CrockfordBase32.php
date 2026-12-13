@@ -212,12 +212,24 @@ final class CrockfordBase32
             throw new InvalidArgument('The value must be a 16-byte octet string');
         }
 
-        $pairs = self::$pairs ?: self::pairs();
-
         /** @var array{1: int, 2: int} $halves */
         $halves = unpack('J2', $bytes);
-        $high = $halves[1];
-        $low = $halves[2];
+
+        return self::encodeIntegers($halves[1], $halves[2]);
+    }
+
+    /**
+     * Returns the 26 characters of the ULID string for a value given as its
+     * first and last 64 bits, in uppercase
+     *
+     * @param int $high The first 64 bits of the value
+     * @param int $low The last 64 bits of the value
+     *
+     * @return non-empty-string
+     */
+    public static function encodeIntegers(int $high, int $low): string
+    {
+        $pairs = self::$pairs ?: self::pairs();
 
         // The first pair of characters is 8 bits, since the first character
         // holds only 3, and each of the other twelve pairs is 10 bits.

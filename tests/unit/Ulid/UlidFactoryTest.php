@@ -58,6 +58,24 @@ class UlidFactoryTest extends TestCase
         $this->assertSame('018bcfe5687b074b3fffffffffffffff', $ulid->toHexadecimal());
     }
 
+    public function testCreateReturnsAUlidTheConstructorAccepts(): void
+    {
+        $ulid = $this->factory->create();
+        $fromString = new Ulid($ulid->toString());
+
+        $this->assertTrue($fromString->equals($ulid));
+        $this->assertSame($ulid->toBytes(), $fromString->toBytes());
+    }
+
+    public function testCreateFromDateTimeReturnsAUlidTheConstructorAccepts(): void
+    {
+        $ulid = $this->factory->createFromDateTime(new DateTimeImmutable('@1700000000.123456'));
+        $fromString = new Ulid($ulid->toString());
+
+        $this->assertTrue($fromString->equals($ulid));
+        $this->assertSame($ulid->toBytes(), $fromString->toBytes());
+    }
+
     public function testCreateThrowsWhenTheRandomSourceFails(): void
     {
         $failure = new RandomException('No random bytes');

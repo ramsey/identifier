@@ -14,12 +14,15 @@ use Random\Randomizer;
 
 use function bin2hex;
 use function hex2bin;
+use function pack;
 use function sprintf;
 use function str_pad;
 use function str_repeat;
 use function strtolower;
 use function strtr;
 
+use const PHP_INT_MAX;
+use const PHP_INT_MIN;
 use const STR_PAD_LEFT;
 
 class CrockfordBase32Test extends TestCase
@@ -34,6 +37,35 @@ class CrockfordBase32Test extends TestCase
         $this->assertSame($ulid, CrockfordBase32::encode($bytes));
         $this->assertSame($ulid, CrockfordBase32::encodeWithGmp($bytes));
         $this->assertSame($ulid, CrockfordBase32::encodeWithoutGmp($bytes));
+    }
+
+    #[DataProvider('integersProvider')]
+    public function testEncodeIntegers(int $high, int $low, string $ulid): void
+    {
+        $this->assertSame($ulid, CrockfordBase32::encodeIntegers($high, $low));
+        $this->assertSame($ulid, CrockfordBase32::encode(pack('JJ', $high, $low)));
+    }
+
+    /**
+     * @return array<string, array{int, int, string}>
+     */
+    public static function integersProvider(): array
+    {
+        return [
+            'the nil value' => [0, 0, '00000000000000000000000000'],
+            'every bit set but the first' => [PHP_INT_MAX, -1, '3ZZZZZZZZZZZZZZZZZZZZZZZZZ'],
+            'all 128 bits set' => [-1, -1, '7ZZZZZZZZZZZZZZZZZZZZZZZZZ'],
+            'a timestamp and a counter' => [
+                0x018bcfe5687b074b,
+                0x0123456789abcdef,
+                '01HF7YAT3V0X5G28T5CY4TQKFF',
+            ],
+            'the lowest bit of the first 64 and the highest of the last' => [
+                1,
+                PHP_INT_MIN,
+                '0000000000000R000000000000',
+            ],
+        ];
     }
 
     #[DataProvider('valuesProvider')]
