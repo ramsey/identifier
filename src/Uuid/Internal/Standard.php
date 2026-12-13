@@ -46,7 +46,7 @@ use function strcasecmp;
 use function strcmp;
 use function strlen;
 use function strtolower;
-use function substr;
+use function substr_replace;
 
 /**
  * Provides common methods for UUIDs
@@ -275,11 +275,16 @@ trait Standard
                 return $this->string = $string;
         }
 
-        return $this->string = substr($hexadecimal, 0, 8)
-            . '-' . substr($hexadecimal, 8, 4)
-            . '-' . substr($hexadecimal, 12, 4)
-            . '-' . substr($hexadecimal, 16, 4)
-            . '-' . substr($hexadecimal, 20);
+        // Four calls put the dashes into the hexadecimal characters, which is
+        // less work than cutting five pieces and joining them with dashes. The
+        // dashes go in from the last to the first, so that putting one in does
+        // not move the place of the next.
+        return $this->string = substr_replace(
+            substr_replace(substr_replace(substr_replace($hexadecimal, '-', 20, 0), '-', 16, 0), '-', 12, 0),
+            '-',
+            8,
+            0,
+        );
     }
 
     /**
