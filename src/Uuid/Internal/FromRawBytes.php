@@ -34,7 +34,8 @@ use function chr;
 use function strlen;
 
 /**
- * Creates a UUID of the class's version from any 16 bytes
+ * Creates a UUID of the class's version from any 16 bytes, or from the string
+ * that a factory of this package has built
  *
  * @internal Not intended for use outside ramsey/identifier; may change without
  *     notice.

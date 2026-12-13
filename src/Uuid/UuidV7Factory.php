@@ -31,7 +31,7 @@ use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
-use Ramsey\Identifier\Internal\GeneratesMonotonicBytes;
+use Ramsey\Identifier\Internal\GeneratesMonotonicSequence;
 use Ramsey\Identifier\TimeBasedUuidFactory;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 
@@ -53,7 +53,7 @@ use function strlen;
  */
 final class UuidV7Factory implements TimeBasedUuidFactory
 {
-    use GeneratesMonotonicBytes;
+    use GeneratesMonotonicSequence;
     use StandardFactory;
 
     /**

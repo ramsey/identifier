@@ -34,7 +34,6 @@ use Random\RandomException;
 
 use function floor;
 use function intdiv;
-use function pack;
 use function sprintf;
 use function unpack;
 use function var_export;
@@ -42,24 +41,23 @@ use function var_export;
 use const PHP_VERSION_ID;
 
 /**
- * Generates 16 bytes that hold a 48-bit timestamp in milliseconds since the
- * Unix Epoch, a 12-bit fraction of the millisecond, and a 62-bit counter that
- * starts at a random value
+ * Generates a 48-bit timestamp in milliseconds since the Unix Epoch, a 12-bit
+ * fraction of the millisecond, and a 62-bit counter that starts at a random
+ * value
  *
  * The fraction follows RFC 9562 section 6.2, method 3: the part of the time
  * below one millisecond, multiplied by 4096 and rounded down. The counter
  * follows method 2 of the same section.
  *
- * Bytes generated in one process without a date-time always increase, whatever
- * the system's time does. Bytes generated for the same date-time, in one call
- * after another, always increase too. A date-time passed to one call has no
- * effect on the calls made without one.
- *
- * The four bits before the fraction and the two bits before the counter are
- * zero. They are where a version 7 UUID has its version and its variant.
+ * The order of two results is the order of their timestamps, then of their
+ * fractions, and then of their counters. Results generated in one process
+ * without a date-time always increase, whatever the system's time does. Results
+ * generated for the same date-time, in one call after another, always increase
+ * too. A date-time passed to one call has no effect on the calls made without
+ * one.
  *
  * Every class that uses this trait shares one timestamp and one counter in a
- * process, so the bytes of all of them increase together.
+ * process, so the results of all of them increase together.
  *
  * A process created by a fork starts a new counter. The identifier of the
  * process is read when the system's time has moved more than 10 microseconds
@@ -79,7 +77,7 @@ use const PHP_VERSION_ID;
  * @link https://github.com/symfony/uid/blob/v7.2.0/UuidV7.php Symfony UuidV7 class
  * @link https://github.com/symfony/uid/blob/7.2/LICENSE MIT License
  */
-trait GeneratesMonotonicBytes
+trait GeneratesMonotonicSequence
 {
     /**
      * The number of random bytes that make one batch of 21 numbers
@@ -131,9 +129,11 @@ trait GeneratesMonotonicBytes
     }
 
     /**
-     * Returns the bytes for the system's time
+     * Returns the timestamp, fraction, and counter for the system's time
      *
-     * @return non-empty-string
+     * When the time has not passed the last millisecond used, whether it
+     * stands still or has moved backward, the last millisecond is used again
+     * and the counter increases.
      *
      * @throws RandomSourceFailure if PHP cannot get random bytes from the
      *     system
@@ -141,53 +141,6 @@ trait GeneratesMonotonicBytes
      *     05:31:50.655 UTC, is before 1970-01-01 00:00:00.000 UTC when no
      *     earlier call set a time to continue from, or is not a time at all;
      *     or if the timestamp would have to move past the end of that range
-     */
-    private function monotonicBytes(): string
-    {
-        $sequence = $this->nextForSystemTime();
-
-        // The first number is the timestamp, four zero bits, and the fraction.
-        // The second is two zero bits and the counter.
-
-        /** @var non-empty-string */
-        return pack('JJ', $sequence->millisecond << 16 | $sequence->fraction, $sequence->counter);
-    }
-
-    /**
-     * Returns the bytes for a date-time
-     *
-     * A date-time equal, to the microsecond, to the one in the call before it
-     * continues that call's counter. Any other date-time starts a new counter.
-     *
-     * @param string $identifiers What the message for a date-time that is too
-     *     late calls the identifiers, such as "ULIDs"
-     *
-     * @return non-empty-string
-     *
-     * @throws InvalidArgument if the date-time is before 1970-01-01
-     *     00:00:00.000 UTC or after 10889-08-02 05:31:50.655 UTC
-     * @throws RandomSourceFailure if PHP cannot get random bytes from the
-     *     system
-     * @throws TimeSourceFailure if the timestamp would have to move past the
-     *     end of that range
-     */
-    private function monotonicBytesForDateTime(DateTimeInterface $dateTime, string $identifiers): string
-    {
-        $sequence = $this->nextForDateTime($dateTime, $identifiers);
-
-        /** @var non-empty-string */
-        return pack('JJ', $sequence->millisecond << 16 | $sequence->fraction, $sequence->counter);
-    }
-
-    /**
-     * Returns the timestamp and counter for the system's time
-     *
-     * When the time has not passed the last millisecond used, whether it
-     * stands still or has moved backward, the last millisecond is used again
-     * and the counter increases.
-     *
-     * @throws RandomSourceFailure
-     * @throws TimeSourceFailure
      */
     private function nextForSystemTime(): MonotonicSequence
     {
@@ -267,18 +220,25 @@ trait GeneratesMonotonicBytes
     }
 
     /**
-     * Returns the timestamp and counter for a date-time
+     * Returns the timestamp, fraction, and counter for a date-time
      *
      * The timestamp and counter for the system's time are left alone.
      *
-     * A date-time that repeats the one before it uses that one's counter
-     * again, so the identifier of the process is read first. Any other
-     * date-time starts a counter from new random bytes, which a parent process
-     * and its child cannot share, so the identifier is not read for it.
+     * A date-time equal, to the microsecond, to the one in the call before it
+     * continues that call's counter, so the identifier of the process is read
+     * first. Any other date-time starts a counter from new random bytes, which
+     * a parent process and its child cannot share, so the identifier is not
+     * read for it.
      *
-     * @throws InvalidArgument
-     * @throws RandomSourceFailure
-     * @throws TimeSourceFailure
+     * @param string $identifiers What the message for a date-time that is too
+     *     late calls the identifiers, such as "ULIDs"
+     *
+     * @throws InvalidArgument if the date-time is before 1970-01-01
+     *     00:00:00.000 UTC or after 10889-08-02 05:31:50.655 UTC
+     * @throws RandomSourceFailure if PHP cannot get random bytes from the
+     *     system
+     * @throws TimeSourceFailure if the timestamp would have to move past the
+     *     end of that range
      */
     private function nextForDateTime(DateTimeInterface $dateTime, string $identifiers): MonotonicSequence
     {

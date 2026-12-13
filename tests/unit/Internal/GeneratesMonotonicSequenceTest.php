@@ -32,11 +32,11 @@ use const INF;
 use const NAN;
 
 /**
- * Tests the trait through the ULID factory, whose ULIDs are the bytes the
- * trait generates, and through the version 7 UUID factory where a test is
- * about both
+ * Tests the trait through the ULID factory, whose ULIDs hold the timestamp, the
+ * fraction, and the counter with only zero bits between them, and through the
+ * version 7 UUID factory where a test is about both
  */
-class GeneratesMonotonicBytesTest extends TestCase
+class GeneratesMonotonicSequenceTest extends TestCase
 {
     /**
      * 2023-11-14 22:13:20 UTC, as 48 bits of milliseconds in hexadecimal

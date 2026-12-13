@@ -31,7 +31,7 @@ use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
-use Ramsey\Identifier\Internal\GeneratesMonotonicBytes;
+use Ramsey\Identifier\Internal\GeneratesMonotonicSequence;
 use Ramsey\Identifier\Internal\Integer128;
 use Ramsey\Identifier\Internal\IntegerString;
 use Ramsey\Identifier\Internal\MonotonicSequence;
@@ -67,7 +67,7 @@ use function strtr;
  */
 final class UlidFactory implements UlidFactoryInterface
 {
-    use GeneratesMonotonicBytes;
+    use GeneratesMonotonicSequence;
 
     private const string MAX_BYTES = "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff";
     private const string MAX_HEXADECIMAL = 'ffffffffffffffffffffffffffffffff';
@@ -243,6 +243,9 @@ final class UlidFactory implements UlidFactoryInterface
 
     /**
      * Returns the ULID for the timestamp, fraction, and counter of the sequence
+     *
+     * The four bits before the fraction and the two bits before the counter are
+     * zero. They are where a version 7 UUID has its version and its variant.
      */
     private function fromSequence(MonotonicSequence $sequence): Ulid
     {
