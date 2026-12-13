@@ -40,6 +40,13 @@ use function strlen;
 trait FromRawBytes
 {
     /**
+     * Sixteen bytes with every bit set apart from the four of the version and
+     * the two of the variant
+     */
+    private const string WITHOUT_VERSION_AND_VARIANT = "\xff\xff\xff\xff\xff\xff\x0f\xff"
+        . "\x3f\xff\xff\xff\xff\xff\xff\xff";
+
+    /**
      * Creates the UUID from any 16 bytes, setting the version and variant
      *
      * @internal Not intended for use outside ramsey/identifier; may change
@@ -60,20 +67,25 @@ trait FromRawBytes
         /** @var static | null $prototype */
         static $prototype = null;
 
-        // One byte with the version in its high four bits.
-        /** @var string $version */
-        static $version = '';
+        // Sixteen bytes that are zero apart from the version, in the high
+        // four bits of the seventh byte, and the variant, in the high two bits
+        // of the ninth.
+        /** @var string $bits */
+        static $bits = '';
 
         if ($prototype === null) {
             $prototype = (new ReflectionClass(static::class))->newInstanceWithoutConstructor();
-            $version = chr($prototype->getVersion()->value << 4);
+            $bits = "\x00\x00\x00\x00\x00\x00" . chr($prototype->getVersion()->value << 4)
+                . "\x00\x80\x00\x00\x00\x00\x00\x00\x00";
         }
 
-        $bytes[6] = $bytes[6] & "\x0f" | $version;
-        $bytes[8] = $bytes[8] & "\x3f" | "\x80";
+        // The mask clears the bits of the version and the variant in a copy
+        // of the bytes, and the second operation sets them.
+        /** @var non-empty-string $versioned */
+        $versioned = $bytes & self::WITHOUT_VERSION_AND_VARIANT | $bits;
 
         $uuid = clone $prototype;
-        $uuid->uuid = $bytes; // @phpstan-ignore property.readOnlyAssignNotInConstructor
+        $uuid->uuid = $versioned; // @phpstan-ignore property.readOnlyAssignNotInConstructor
 
         return $uuid;
     }
