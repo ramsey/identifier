@@ -31,7 +31,11 @@ use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Internal\Integer128;
 use Ramsey\Identifier\Internal\IntegerString;
 use Ramsey\Identifier\Internal\ReadableValue;
+use Ramsey\Identifier\Service\Dce\Dce;
 use Ramsey\Identifier\Service\Dce\DceIdentifierNotFound;
+use Ramsey\Identifier\Service\Dce\SystemDce;
+use Ramsey\Identifier\Service\Nic\Nic;
+use Ramsey\Identifier\Service\Nic\RandomNic;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\Internal\Validation;
 use Ramsey\Identifier\UuidFactory as UuidFactoryInterface;
@@ -49,15 +53,24 @@ final class UuidFactory implements UuidFactoryInterface
 {
     use Validation;
 
+    private ?UuidV1Factory $v1Factory = null;
+    private ?UuidV2Factory $v2Factory = null;
+    private ?UuidV3Factory $v3Factory = null;
+    private ?UuidV4Factory $v4Factory = null;
+    private ?UuidV5Factory $v5Factory = null;
+    private ?UuidV6Factory $v6Factory = null;
+    private ?UuidV7Factory $v7Factory = null;
+    private ?UuidV8Factory $v8Factory = null;
+
+    /**
+     * @param Nic | null $nic A NIC that provides the node of version 1, 2, and
+     *     6 UUIDs; defaults to {@see RandomNic}
+     * @param Dce | null $dce A service that provides the local identifiers of
+     *     version 2 UUIDs; defaults to {@see SystemDce}
+     */
     public function __construct(
-        private ?UuidV1Factory $v1Factory = null,
-        private ?UuidV2Factory $v2Factory = null,
-        private ?UuidV3Factory $v3Factory = null,
-        private ?UuidV4Factory $v4Factory = null,
-        private ?UuidV5Factory $v5Factory = null,
-        private ?UuidV6Factory $v6Factory = null,
-        private ?UuidV7Factory $v7Factory = null,
-        private ?UuidV8Factory $v8Factory = null,
+        private readonly ?Nic $nic = null,
+        private readonly ?Dce $dce = null,
     ) {
     }
 
@@ -173,7 +186,9 @@ final class UuidFactory implements UuidFactoryInterface
         ?int $clockSequence = null,
         ?DateTimeInterface $dateTime = null,
     ): UuidV1 {
-        return ($this->v1Factory ??= new UuidV1Factory())->create($node, $clockSequence, $dateTime);
+        $this->v1Factory ??= new UuidV1Factory($this->nic ?? new RandomNic());
+
+        return $this->v1Factory->create($node, $clockSequence, $dateTime);
     }
 
     /**
@@ -207,8 +222,9 @@ final class UuidFactory implements UuidFactoryInterface
         ?int $clockSequence = null,
         ?DateTimeInterface $dateTime = null,
     ): UuidV2 {
-        return ($this->v2Factory ??= new UuidV2Factory())
-            ->create($localDomain, $localIdentifier, $node, $clockSequence, $dateTime);
+        $this->v2Factory ??= new UuidV2Factory($this->dce ?? new SystemDce(), $this->nic ?? new RandomNic());
+
+        return $this->v2Factory->create($localDomain, $localIdentifier, $node, $clockSequence, $dateTime);
     }
 
     /**
@@ -293,7 +309,9 @@ final class UuidFactory implements UuidFactoryInterface
         ?int $clockSequence = null,
         ?DateTimeInterface $dateTime = null,
     ): UuidV6 {
-        return ($this->v6Factory ??= new UuidV6Factory())->create($node, $clockSequence, $dateTime);
+        $this->v6Factory ??= new UuidV6Factory($this->nic ?? new RandomNic());
+
+        return $this->v6Factory->create($node, $clockSequence, $dateTime);
     }
 
     /**

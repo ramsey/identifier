@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
     - `MastodonSnowflakeFactory(?string $tableName)`
     - `TwitterSnowflakeFactory(int $machineId)`
     - `UuidV4Factory`, `UuidV7Factory`, `MicrosoftGuidFactory`, and `Ulid\UlidFactory` have no constructor parameters.
+- **Breaking:** The constructor of `Uuid\UuidFactory` has only the parameters `?Nic $nic` and `?Dce $dce`. `v1()`, `v2()`, and `v6()` get the node from the `Nic`, and `v2()` gets the local identifier from the `Dce`. Without them, `Uuid\UuidFactory` uses `RandomNic` and `SystemDce`.
 - **Breaking:** The constructors of `SystemDce` and `SystemNic` have no `$os` parameter. Both classes find the operating system and run its commands themselves.
 - **Breaking:** The constructors of `SystemDce`, `SystemNic`, and `RandomNic` have no `$cache` parameter, and these classes no longer use a PSR-16 cache. Each class looks up or generates its values once in each process. To use a value that you store yourself, pass it to `StaticDce` or `StaticNic`. `StaticNic` sets the multicast bit of the address it is given; to use a hardware address unchanged, implement `Nic`.
 - **Breaking:** `MissingFunction`, `RandomSourceFailure`, and `TimeSourceFailure` have moved to the `Ramsey\Identifier\Exception` namespace.

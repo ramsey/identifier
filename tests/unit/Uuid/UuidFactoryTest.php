@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Internal\ReadableValue;
+use Ramsey\Identifier\Service\Dce\StaticDce;
 use Ramsey\Identifier\Service\Nic\StaticNic;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\DceDomain;
@@ -18,22 +19,15 @@ use Ramsey\Identifier\Uuid\NilUuid;
 use Ramsey\Identifier\Uuid\NonstandardUuid;
 use Ramsey\Identifier\Uuid\UuidFactory;
 use Ramsey\Identifier\Uuid\UuidV1;
-use Ramsey\Identifier\Uuid\UuidV1Factory;
 use Ramsey\Identifier\Uuid\UuidV2;
-use Ramsey\Identifier\Uuid\UuidV2Factory;
 use Ramsey\Identifier\Uuid\UuidV3;
 use Ramsey\Identifier\Uuid\UuidV4;
-use Ramsey\Identifier\Uuid\UuidV4Factory;
 use Ramsey\Identifier\Uuid\UuidV5;
 use Ramsey\Identifier\Uuid\UuidV6;
-use Ramsey\Identifier\Uuid\UuidV6Factory;
 use Ramsey\Identifier\Uuid\UuidV7;
-use Ramsey\Identifier\Uuid\UuidV7Factory;
 use Ramsey\Identifier\Uuid\UuidV8;
 use Ramsey\Identifier\Uuid\Version;
-use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
-use ReflectionMethod;
 
 use function sprintf;
 use function substr;
@@ -692,6 +686,8 @@ class UuidFactoryTest extends TestCase
     {
         $factory = new UuidFactory();
         $unused = new UuidFactory();
+        $used = new UuidFactory();
+        $used->v4();
 
         $this->assertEquals($unused, $factory);
 
@@ -704,22 +700,16 @@ class UuidFactoryTest extends TestCase
         $factory->v4();
 
         $this->assertNotEquals($unused, $factory);
-        $this->assertEquals(new UuidFactory(v4Factory: new UuidV4Factory()), $factory);
+        $this->assertEquals($used, $factory);
 
         $factory->create();
 
-        $this->assertEquals(new UuidFactory(v4Factory: new UuidV4Factory()), $factory);
+        $this->assertEquals($used, $factory);
     }
 
-    public function testEveryVersionFactoryMayBeNull(): void
+    public function testNicAndDceMayBeNull(): void
     {
-        foreach ((new ReflectionMethod(UuidFactory::class, '__construct'))->getParameters() as $parameter) {
-            $this->assertTrue($parameter->allowsNull(), $parameter->getName());
-            $this->assertTrue($parameter->isDefaultValueAvailable(), $parameter->getName());
-            $this->assertNull($parameter->getDefaultValue(), $parameter->getName());
-        }
-
-        $factory = new UuidFactory(null, null, null, null, null, null, null, null);
+        $factory = new UuidFactory(null, null);
         $namespace = $factory->v4();
 
         $this->assertSame(Version::V1, $factory->v1()->getVersion());
@@ -732,27 +722,31 @@ class UuidFactoryTest extends TestCase
         $this->assertSame(Version::V8, $factory->v8($namespace->toBytes())->getVersion());
     }
 
-    public function testUsesTheVersionFactoriesItIsGiven(): void
+    public function testUsesTheNicItIsGiven(): void
     {
-        $bytes = "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10";
-        $nic = new StaticNic('0102030405ff');
-        $factory = new UuidFactory(
-            v1Factory: new UuidV1Factory(nic: $nic),
-            v2Factory: new UuidV2Factory(nic: $nic),
-            v4Factory: new UuidV4Factory(),
-            v6Factory: new UuidV6Factory(nic: $nic),
-            v7Factory: new UuidV7Factory(),
-        );
+        $factory = new UuidFactory(nic: new StaticNic('0102030405ff'));
 
-        ReplacedFunctions::returns('random_bytes', $bytes);
-
-        $this->assertSame('01020304-0506-4708-890a-0b0c0d0e0f10', $factory->create()->toString());
-        $this->assertSame('01020304-0506-4708-890a-0b0c0d0e0f10', $factory->v4()->toString());
-        $this->assertSame(Version::V7, $factory->v7()->getVersion());
         $this->assertSame('0102030405ff', $factory->v1()->getNode());
-        $this->assertSame('0102030405ff', $factory->v2()->getNode());
+        $this->assertSame('0102030405ff', $factory->v2(localIdentifier: 1)->getNode());
         $this->assertSame('0102030405ff', $factory->v6()->getNode());
-        $this->assertSame(Version::V3, $factory->v3(NamespaceId::Dns, 'name')->getVersion());
+    }
+
+    public function testUsesTheDceItIsGiven(): void
+    {
+        $factory = new UuidFactory(dce: new StaticDce(1001, 2002, 3003));
+
+        $this->assertSame(1001, $factory->v2()->getLocalIdentifier());
+        $this->assertSame(2002, $factory->v2(DceDomain::Group)->getLocalIdentifier());
+        $this->assertSame(3003, $factory->v2(DceDomain::Org)->getLocalIdentifier());
+    }
+
+    public function testTakesTheNicBeforeTheDce(): void
+    {
+        $factory = new UuidFactory(new StaticNic('0102030405ff'), new StaticDce(1001));
+        $uuid = $factory->v2();
+
+        $this->assertSame('0102030405ff', $uuid->getNode());
+        $this->assertSame(1001, $uuid->getLocalIdentifier());
     }
 
     #[TestWith(['340282366920938463463374607431768211456'])]
