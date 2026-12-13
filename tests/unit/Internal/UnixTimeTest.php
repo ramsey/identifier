@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Ramsey\Test\Identifier\Internal;
 
+use DateTime;
 use DateTimeImmutable;
+use DateTimeInterface;
+use DateTimeZone;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
@@ -92,5 +95,39 @@ class UnixTimeTest extends TestCase
         $this->expectExceptionMessage(sprintf('The microseconds must be 0 to 999999; received %d', $microseconds));
 
         UnixTime::toDateTime(0, $microseconds);
+    }
+
+    #[DataProvider('secondsProvider')]
+    public function testToSeconds(DateTimeInterface $dateTime, float $expected): void
+    {
+        $this->assertSame($expected, UnixTime::toSeconds($dateTime));
+    }
+
+    /**
+     * @return array<string, array{DateTimeInterface, float}>
+     */
+    public static function secondsProvider(): array
+    {
+        return [
+            'the Unix Epoch' => [new DateTimeImmutable('1970-01-01 00:00:00 UTC'), 0.0],
+            'one microsecond' => [new DateTimeImmutable('1970-01-01 00:00:00.000001 UTC'), 0.000001],
+            'a recent time' => [new DateTimeImmutable('@1700000000.123456'), 1700000000.123456],
+            'the last microsecond of a second' => [new DateTimeImmutable('@1700000000.999999'), 1700000000.999999],
+            'a whole second' => [new DateTimeImmutable('@1700000000'), 1700000000.0],
+            'a time in another time zone' => [
+                new DateTimeImmutable('2023-11-14 16:13:20.5', new DateTimeZone('America/Chicago')),
+                1700000000.5,
+            ],
+            'a date-time that can change' => [new DateTime('@1700000000.25'), 1700000000.25],
+            'one microsecond before the Unix Epoch' => [
+                new DateTimeImmutable('1969-12-31 23:59:59.999999 UTC'),
+                -0.000001,
+            ],
+            'half a second before the Unix Epoch' => [new DateTimeImmutable('1969-12-31 23:59:59.5 UTC'), -0.5],
+            'one second before the Unix Epoch' => [new DateTimeImmutable('1969-12-31 23:59:59 UTC'), -1.0],
+            'a time before the Unix Epoch' => [new DateTimeImmutable('1969-12-31 23:59:58.25 UTC'), -1.75],
+            'a time in the year 1900' => [new DateTimeImmutable('1900-01-01 00:00:00.75 UTC'), -2208988799.25],
+            'the Gregorian epoch' => [new DateTimeImmutable('1582-10-15 00:00:00 UTC'), -12219292800.0],
+        ];
     }
 }

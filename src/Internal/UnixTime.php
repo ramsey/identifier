@@ -26,12 +26,15 @@ declare(strict_types=1);
 namespace Ramsey\Identifier\Internal;
 
 use DateTimeImmutable;
+use DateTimeInterface;
 use Ramsey\Identifier\Exception\InvalidArgument;
 
 use function sprintf;
 
+use const PHP_VERSION_ID;
+
 /**
- * Creates date-time objects from Unix timestamps
+ * Converts between Unix timestamps and date-time objects
  *
  * @internal Not intended for use outside ramsey/identifier; may change without
  *     notice.
@@ -67,5 +70,22 @@ final class UnixTime
         // Seconds greater than 59 run over into the minutes, the hours, and
         // the date, so the time needs no string for PHP to parse.
         return (self::$epoch ??= new DateTimeImmutable('@0'))->setTime(0, 0, $seconds, $microseconds);
+    }
+
+    /**
+     * Returns the number of seconds from the Unix Epoch to the given
+     * date-time, with its microseconds as the fraction, as microtime() returns
+     * the current time
+     *
+     * The number is negative for a date-time before the Unix Epoch.
+     */
+    public static function toSeconds(DateTimeInterface $dateTime): float
+    {
+        // The microseconds are those after the whole second of the timestamp,
+        // also for a date-time before the Unix Epoch, where the timestamp is
+        // negative. So the two are added, not joined as digits.
+        $microseconds = PHP_VERSION_ID >= 80400 ? $dateTime->getMicrosecond() : (int) $dateTime->format('u');
+
+        return ($dateTime->getTimestamp() * 1_000_000 + $microseconds) / 1_000_000;
     }
 }

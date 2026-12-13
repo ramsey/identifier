@@ -31,6 +31,7 @@ use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
+use Ramsey\Identifier\Internal\UnixTime;
 use Ramsey\Identifier\Service\Dce\Dce;
 use Ramsey\Identifier\Service\Dce\DceIdentifierNotFound;
 use Ramsey\Identifier\Service\Dce\SystemDce;
@@ -124,7 +125,7 @@ final class UuidV2Factory implements TimeBasedUuidFactory
 
         if ($dateTime === null) {
             $intervals = Time::getIntervalsForSeconds(
-                $this->hasMicrotime ? microtime(true) : (float) (new DateTimeImmutable())->format('U.u'),
+                $this->hasMicrotime ? microtime(true) : UnixTime::toSeconds(new DateTimeImmutable()),
             );
         } else {
             $intervals = Time::getIntervalsSinceGregorianEpoch($dateTime);

@@ -191,7 +191,7 @@ trait GeneratesMonotonicBytes
      */
     private function nextForSystemTime(): MonotonicSequence
     {
-        $seconds = $this->hasMicrotime ? microtime(true) : (float) (new DateTimeImmutable())->format('U.u');
+        $seconds = $this->hasMicrotime ? microtime(true) : UnixTime::toSeconds(new DateTimeImmutable());
 
         // A float that is not a number fails both comparisons.
         if (!($seconds > -self::SECONDS_LIMIT && $seconds < self::SECONDS_LIMIT)) {

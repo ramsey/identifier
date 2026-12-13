@@ -30,6 +30,7 @@ use DateTimeInterface;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
+use Ramsey\Identifier\Internal\UnixTime;
 use Ramsey\Identifier\Service\Nic\Nic;
 use Ramsey\Identifier\Service\Nic\RandomNic;
 use Ramsey\Identifier\Service\Nic\StaticNic;
@@ -182,7 +183,7 @@ trait GeneratesGregorianBytes
     private function nextIntervals(): int
     {
         $intervals = Time::getIntervalsForSeconds(
-            $this->hasMicrotime ? microtime(true) : (float) (new DateTimeImmutable())->format('U.u'),
+            $this->hasMicrotime ? microtime(true) : UnixTime::toSeconds(new DateTimeImmutable()),
         );
 
         $state = $this->gregorianState;
