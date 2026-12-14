@@ -53,6 +53,10 @@ use function strlen;
 
 /**
  * A factory for creating version 2, DCE Security UUIDs
+ *
+ * When the fast_uuid extension creates a UUID whose node is a RandomNic, which
+ * is the default, this factory does not ask the RandomNic for its address, and
+ * the extension draws a random node for that UUID.
  */
 final class UuidV2Factory implements TimeBasedUuidFactory
 {

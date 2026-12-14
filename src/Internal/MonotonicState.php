@@ -30,7 +30,10 @@ namespace Ramsey\Identifier\Internal;
  * identifier to the next
  *
  * Every such factory of a process uses the one object that shared() returns,
- * so the identifiers of all of them increase together.
+ * so the identifiers of all of them increase together. When the fast_uuid
+ * extension is loaded, the version 7 factories make the UUIDs for the system's
+ * time with the extension's own counter, so those UUIDs and the ULIDs increase
+ * in separate orders.
  *
  * @internal Not intended for use outside ramsey/identifier; may change without
  *     notice.

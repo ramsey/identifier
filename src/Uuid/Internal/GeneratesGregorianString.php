@@ -47,6 +47,12 @@ use function sprintf;
  * UUID: a 60-bit timestamp in 100-nanosecond intervals since the Gregorian
  * epoch, a 14-bit clock sequence, and a 48-bit node
  *
+ * When the fast_uuid extension is loaded, it makes the UUID, except a version 6
+ * UUID for a date-time from the caller. For the UUIDs it makes from the
+ * system's time, the extension keeps one last timestamp of its own. It draws a
+ * random clock sequence for each UUID made without one. The rest of this
+ * description is of what this library does without the extension.
+ *
  * Every class that uses this trait shares one timestamp and one clock sequence
  * in a process. A timestamp made from the system's time is always greater than
  * the one before it, whatever the system's time does: a time that is not
@@ -87,8 +93,8 @@ trait GeneratesGregorianString
     private readonly bool $hasMicrotime;
 
     /**
-     * The node address last used, kept with its 12 hexadecimal characters
-     * since it is nearly always the same one; null until the first UUID
+     * The node address last converted, kept with its 12 hexadecimal characters
+     * since it is nearly always the same one; null until the first conversion
      */
     private ?string $lastNode = null;
 
@@ -110,9 +116,12 @@ trait GeneratesGregorianString
      * caller passes one
      *
      * @param Nic | int<0, 281474976710655> | non-empty-string | null $node The
-     *     node, or null for the address of the factory's NIC
+     *     node, or null for the address of the factory's NIC; the fast_uuid
+     *     extension draws its own node when the node is a RandomNic, whether
+     *     the caller passes it or it is the factory's NIC
      * @param int | null $clockSequence The clock sequence, of which the last 14
-     *     bits are used; or null for the one the factory draws
+     *     bits are used; or null for the one the factory draws, or that the
+     *     fast_uuid extension draws for each UUID
      * @param bool $reordered True for the layout of version 6, which has the
      *     timestamp in order from its first bit to its last; false for the
      *     layout of version 1
@@ -188,8 +197,8 @@ trait GeneratesGregorianString
      * Returns the string that the fast_uuid extension makes, or null when the
      * extension throws
      *
-     * A node that is a RandomNic is left to the extension, which draws its own
-     * random node.
+     * A node that is a RandomNic is left to the fast_uuid extension, which
+     * draws its own random node.
      *
      * @param Nic | int<0, 281474976710655> | non-empty-string | null $node
      * @param int | null $clockSequence The clock sequence, of which the last 14

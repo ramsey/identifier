@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Added
+
+- When version 0.10.0 or later of the fast_uuid extension is loaded, this library uses it automatically to generate UUIDs, to convert them between their string form and bytes, and to read their date-times, which makes those operations faster.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added

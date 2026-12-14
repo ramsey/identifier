@@ -48,6 +48,9 @@ use function substr;
  * These GUIDs may either be "reserved Microsoft" variant UUIDs or RFC 9562
  * UUIDs using the Microsoft GUID binary encoding. See {@see MicrosoftGuid} for
  * more information on this encoding.
+ *
+ * When the fast_uuid extension is loaded, the random bits of each GUID come
+ * from the extension's generator.
  */
 final readonly class MicrosoftGuidFactory implements UuidFactoryInterface
 {

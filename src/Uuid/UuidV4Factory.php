@@ -40,6 +40,9 @@ use function strlen;
 
 /**
  * A factory for creating version 4, random UUIDs
+ *
+ * When the fast_uuid extension is loaded, the random bits of each UUID come
+ * from the extension's generator.
  */
 final class UuidV4Factory implements UuidFactoryInterface
 {

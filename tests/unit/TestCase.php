@@ -37,7 +37,7 @@ abstract class TestCase extends PHPUnitTestCase
     #[Before]
     protected function withoutFastUuid(): void
     {
-        $this->forgetFastUuidAnswer();
+        $this->forgetFastUuidCheck();
 
         ReplacedFunctions::replace(
             'extension_loaded',
@@ -63,7 +63,7 @@ abstract class TestCase extends PHPUnitTestCase
         (new ReflectionClass(MonotonicState::class))->setStaticPropertyValue('shared', null);
         (new ReflectionClass(GregorianState::class))->setStaticPropertyValue('shared', null);
 
-        $this->forgetFastUuidAnswer();
+        $this->forgetFastUuidCheck();
     }
 
     /**
@@ -88,7 +88,7 @@ abstract class TestCase extends PHPUnitTestCase
      */
     protected function useFastUuid(): void
     {
-        $this->forgetFastUuidAnswer();
+        $this->forgetFastUuidCheck();
 
         ReplacedFunctions::replace(
             'extension_loaded',
@@ -119,7 +119,7 @@ abstract class TestCase extends PHPUnitTestCase
      */
     protected function pretendFastUuid(string | false $version = '0.10.0'): void
     {
-        $this->forgetFastUuidAnswer();
+        $this->forgetFastUuidCheck();
 
         ReplacedFunctions::returns('extension_loaded', true);
         ReplacedFunctions::returns('phpversion', $version);
@@ -151,7 +151,7 @@ abstract class TestCase extends PHPUnitTestCase
     /**
      * Makes this library ask again whether it can use the fast_uuid extension
      */
-    private function forgetFastUuidAnswer(): void
+    private function forgetFastUuidCheck(): void
     {
         (new ReflectionClass(FastUuidExtension::class))->setStaticPropertyValue('usable', null);
     }

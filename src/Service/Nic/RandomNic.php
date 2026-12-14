@@ -39,7 +39,11 @@ use function sprintf;
  * process.
  *
  * A child process created by a fork keeps the address of its parent, so the
- * parent and the child create UUIDs with the same node.
+ * parent and the child get the same address from address().
+ *
+ * When the fast_uuid extension is loaded, the version 1, 2, and 6 UUID
+ * factories do not ask a RandomNic for its address when the extension creates
+ * the UUID. The extension draws a random node for each UUID instead.
  *
  * @link https://www.rfc-editor.org/rfc/rfc9562#section-6.10 RFC 9562, section 6.10. UUIDs That Do Not Identify the Host
  */

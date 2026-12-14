@@ -31,8 +31,8 @@ use function version_compare;
  * Says whether this library can use the fast_uuid extension
  *
  * The extension is usable when it is loaded and its version is the lowest
- * version that this library works with or a later one. The answer is found
- * once and kept for the rest of the process.
+ * version that this library works with or a later one. The check is made once
+ * and its result is kept for the rest of the process.
  *
  * @internal Not intended for use outside ramsey/identifier; may change without
  *     notice.

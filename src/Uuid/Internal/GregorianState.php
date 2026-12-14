@@ -30,7 +30,9 @@ namespace Ramsey\Identifier\Uuid\Internal;
  * to the next
  *
  * Every such factory of a process uses the one object that shared() returns,
- * so the timestamps of all of them increase together.
+ * so the timestamps of all of them increase together. A UUID that the
+ * fast_uuid extension makes from the system's time uses the extension's own
+ * last timestamp and not this object's.
  *
  * @internal Not intended for use outside ramsey/identifier; may change without
  *     notice.

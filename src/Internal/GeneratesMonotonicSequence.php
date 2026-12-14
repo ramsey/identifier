@@ -56,7 +56,9 @@ use const PHP_VERSION_ID;
  * one.
  *
  * Every class that uses this trait shares one timestamp and one counter in a
- * process, so the results of all of them increase together.
+ * process, so the results of all of them increase together. A version 7 UUID
+ * that the fast_uuid extension makes from the system's time is not one of
+ * these results: the extension keeps its own timestamp and counter.
  *
  * A process created by a fork starts a new counter. The identifier of the
  * process is read when the system's time has moved more than 10 microseconds

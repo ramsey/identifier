@@ -40,6 +40,11 @@ use function strlen;
 
 /**
  * A factory for creating version 6, reordered Gregorian time UUIDs
+ *
+ * When the fast_uuid extension creates a UUID whose node is a RandomNic, which
+ * is the default, this factory does not ask the RandomNic for its address, and
+ * the extension draws a random node for that UUID. The extension also draws a
+ * clock sequence for each UUID it creates without one.
  */
 final class UuidV6Factory implements TimeBasedUuidFactory
 {

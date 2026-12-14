@@ -45,6 +45,9 @@ use function unpack;
  * A factory that generates Snowflake identifiers for use with the Mastodon open
  * source platform for decentralized social networking
  *
+ * When the fast_uuid extension is loaded, the random salt used to make the last
+ * 16 bits of each Snowflake comes from the extension's generator.
+ *
  * @link https://joinmastodon.org Mastodon
  * @see MastodonSnowflake
  */

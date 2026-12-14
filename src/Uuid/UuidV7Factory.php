@@ -47,7 +47,10 @@ use function strlen;
  * A UUID that create() makes from the system's current time is always
  * greater than the one made before it, even when the system's clock stands
  * still or moves backward. This holds across every UuidV7Factory object in a
- * process, since they all share one timestamp and one counter.
+ * process, since they all share one timestamp and one counter. When the
+ * fast_uuid extension is loaded, the extension keeps one timestamp and one
+ * counter for the process, and the random bits of the UUID come from its
+ * generator.
  *
  * UUIDs that create() and createFromDateTime() make for the same date-time,
  * in consecutive calls, also increase.

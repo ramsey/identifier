@@ -27,6 +27,12 @@ Install this package as a dependency using [Composer](https://getcomposer.org).
 composer require ramsey/identifier
 ```
 
+ramsey/identifier uses the [fast_uuid][fast-uuid] extension automatically when version 0.10.0 or later of it is loaded. With the extension, generating UUIDs, converting them between their string form and bytes, and reading their date-times are faster. Install it with [PIE][pie]:
+
+``` bash
+pie install iliaal/fast_uuid
+```
+
 ## Usage
 
 ramsey/identifier provides ways to generate industry-standard identifiers, such as UUIDs, ULIDs, and Snowflake IDs. You can do this using the provided factory classes:
@@ -118,3 +124,6 @@ Keeping user information safe and secure is a top priority, and we welcome the c
 ## Copyright and license
 
 ramsey/identifier is copyright © [Ben Ramsey](mailto:ben@ramsey.dev) and [Contributors](https://github.com/ramsey/identifier/graphs/contributors) and licensed for use under the terms of the GNU Lesser General Public License (LGPL-3.0-or-later) as published by the Free Software Foundation. Please see [COPYING.LESSER](COPYING.LESSER), [COPYING](COPYING), and [NOTICE](NOTICE) for more information.
+
+[fast-uuid]: https://github.com/iliaal/fast_uuid
+[pie]: https://github.com/php/pie

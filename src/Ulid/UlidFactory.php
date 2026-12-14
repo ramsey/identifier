@@ -62,6 +62,9 @@ use function strtr;
  *
  * A process created by a fork starts its own counter.
  *
+ * When the fast_uuid extension is loaded, the random numbers that start and
+ * increase the counter of a ULID come from the extension's generator.
+ *
  * @link https://github.com/ulid/spec ULID specification
  * @see Ulid
  */
