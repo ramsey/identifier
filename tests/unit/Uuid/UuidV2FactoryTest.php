@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Ramsey\Test\Identifier\Uuid;
 
 use DateTimeImmutable;
+use FastUuid\Uuid as FastUuid;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
@@ -29,6 +31,8 @@ use Random\RandomException;
 
 use function array_shift;
 use function bin2hex;
+use function class_alias;
+use function extension_loaded;
 use function hexdec;
 use function sprintf;
 use function substr;
@@ -526,6 +530,26 @@ class UuidV2FactoryTest extends TestCase
         $this->expectExceptionMessage('The local identifier must be a positive 32-bit integer');
 
         $this->factory->create(localIdentifier: $localIdentifier);
+    }
+
+    #[RunInSeparateProcess]
+    public function testCreateMakesTheUuidWhenTheExtensionCannotGetARandomNumber(): void
+    {
+        if (extension_loaded('fast_uuid')) {
+            $this->markTestSkipped('FastUuid\Uuid cannot be replaced where the extension is loaded');
+        }
+
+        class_alias(FastUuidRandomFailureDouble::class, FastUuid::class);
+
+        $this->pretendFastUuid();
+
+        ReplacedFunctions::returns('microtime', 1700000000.0);
+        ReplacedFunctions::returns('random_int', 5);
+
+        $uuid = $this->factory->create(DceDomain::Group, 1000, 1);
+
+        $this->assertSame('000003e8833b21ee8501010000000001', bin2hex($uuid->toBytes()));
+        $this->assertSame(1, FastUuidRandomFailureDouble::$calls);
     }
 
     public function testCreateFromBytes(): void
