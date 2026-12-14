@@ -353,4 +353,24 @@ class UuidV6FactoryTest extends TestCase
 
         $this->assertSame($expected, (new UuidV6Factory(nic: $nic))->create()->getNode());
     }
+
+    /**
+     * @param non-empty-string | null $node
+     */
+    #[RequiresPhpExtension('fast_uuid')]
+    #[TestWith(['0242ac130003', null])]
+    #[TestWith([null, 5])]
+    #[TestWith([null, null])]
+    #[TestWith(['0242ac130003', 5])]
+    public function testCreateWithTheLoadedExtensionHasVersion6(?string $node, ?int $clockSequence): void
+    {
+        $factory = new UuidV6Factory();
+
+        $this->useFastUuid();
+        $this->onlyTheExtensionCreates();
+
+        $string = $factory->create($node, $clockSequence)->toString();
+
+        $this->assertSame('6', $string[14]);
+    }
 }
