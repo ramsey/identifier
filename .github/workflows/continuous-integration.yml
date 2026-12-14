@@ -58,6 +58,49 @@ jobs:
         uses: "shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962" # 2.40.0
         with:
           php-version: "8.6"
+          extensions: "gmp, fast_uuid-iliaal/fast_uuid@0.10.0"
+          coverage: "xdebug-alpha"
+          ini-values: "memory_limit=-1"
+        env:
+          update: "true"
+          FAST_UUID_CONFIGURE_OPTS: "--enable-fast-uuid"
+
+      - name: "Check that fast_uuid is loaded"
+        run: |
+          php -r 'exit(phpversion("fast_uuid") === "0.10.0" ? 0 : 1);'
+
+      - name: "Install dependencies (Composer)"
+        uses: "ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda" # 4.0.0
+
+      - name: "Run tests"
+        id: "tests"
+        run: "composer coverage-ci"
+
+      - name: "Publish coverage report to Codecov"
+        uses: "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5" # v7.1.1
+
+      - name: "Publish test results to Codecov"
+        if: ${{ failure() && steps.tests.outcome == 'failure' }}
+        uses: "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5" # v7.1.1
+        with:
+          report_type: "test_results"
+          files: "build/logs/junit.xml"
+          disable_search: true
+          flags: "php-8.6,ubuntu-26.04,highest"
+
+  coverage-without-fast-uuid:
+    name: "Coverage without fast_uuid"
+    needs: ["lint"]
+    runs-on: "ubuntu-26.04"
+
+    steps:
+      - name: "Checkout repository"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7.0.1
+
+      - name: "Install PHP"
+        uses: "shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962" # 2.40.0
+        with:
+          php-version: "8.6"
           extensions: "gmp"
           coverage: "xdebug-alpha"
           ini-values: "memory_limit=-1"
@@ -81,7 +124,7 @@ jobs:
           report_type: "test_results"
           files: "build/logs/junit.xml"
           disable_search: true
-          flags: "php-8.6,ubuntu-26.04,highest"
+          flags: "php-8.6,ubuntu-26.04,highest,no-fast_uuid"
 
   mutation:
     name: "Mutation tests"
@@ -96,11 +139,16 @@ jobs:
         uses: "shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962" # 2.40.0
         with:
           php-version: "8.6"
-          extensions: "gmp"
+          extensions: "gmp, fast_uuid-iliaal/fast_uuid@0.10.0"
           coverage: "xdebug-alpha"
           ini-values: "memory_limit=-1"
         env:
           update: "true"
+          FAST_UUID_CONFIGURE_OPTS: "--enable-fast-uuid"
+
+      - name: "Check that fast_uuid is loaded"
+        run: |
+          php -r 'exit(phpversion("fast_uuid") === "0.10.0" ? 0 : 1);'
 
       - name: "Install dependencies (Composer)"
         uses: "ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda" # 4.0.0
@@ -202,3 +250,34 @@ jobs:
           files: "build/logs/junit.xml"
           disable_search: true
           flags: "php-${{ matrix.php }},${{ matrix.os }},${{ matrix.composer-deps }}"
+
+  test-fast-uuid:
+    name: "Unit tests with fast_uuid"
+    needs: ["coverage"]
+    runs-on: "ubuntu-26.04"
+
+    steps:
+      - name: "Checkout repository"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7.0.1
+
+      - name: "Install PHP"
+        uses: "shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962" # 2.40.0
+        with:
+          php-version: "8.6"
+          extensions: "gmp, fast_uuid-iliaal/fast_uuid@0.10.0"
+          coverage: "none"
+        env:
+          update: "true"
+          FAST_UUID_CONFIGURE_OPTS: "--enable-fast-uuid"
+
+      - name: "Check that fast_uuid is loaded"
+        run: |
+          php -r 'exit(phpversion("fast_uuid") === "0.10.0" ? 0 : 1);'
+
+      - name: "Install dependencies (Composer)"
+        uses: "ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda" # 4.0.0
+        with:
+          dependency-versions: "highest"
+
+      - name: "Run tests"
+        run: "composer test"
