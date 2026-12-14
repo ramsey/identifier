@@ -27,6 +27,7 @@
          has no "use function" line. ReplacedFunctionsTest checks that they
          call no other function that way. -->
     <rule ref="SlevomatCodingStandard.Namespaces.ReferenceUsedNamesOnly.ReferenceViaFallbackGlobalName">
+        <exclude-pattern>src/Internal/FastUuidExtension.php</exclude-pattern>
         <exclude-pattern>src/Internal/GeneratesMonotonicSequence.php</exclude-pattern>
         <exclude-pattern>src/Internal/OperatingSystem.php</exclude-pattern>
         <exclude-pattern>src/Service/Dce/SystemDce.php</exclude-pattern>

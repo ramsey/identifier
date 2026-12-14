@@ -44,6 +44,7 @@
         "identifier/identifier-implementation": "*"
     },
     "suggest": {
+        "ext-fast_uuid": "To generate UUIDs and convert them between strings and bytes faster",
         "ext-gmp": "To convert identifiers to and from integers and ULID strings faster"
     },
     "minimum-stability": "dev",

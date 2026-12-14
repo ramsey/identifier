@@ -10,11 +10,14 @@ use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\After;
+use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Framework\TestCase as PHPUnitTestCase;
+use Ramsey\Identifier\Internal\FastUuidExtension;
 use Ramsey\Identifier\Internal\MonotonicState;
 use Ramsey\Identifier\Uuid\Internal\GregorianState;
 use ReflectionClass;
 
+use function extension_loaded;
 use function restore_error_handler;
 use function set_error_handler;
 
@@ -24,6 +27,22 @@ use function set_error_handler;
 abstract class TestCase extends PHPUnitTestCase
 {
     use MockeryPHPUnitIntegration;
+
+    /**
+     * Makes this library act as if the fast_uuid extension is not loaded, so
+     * that each test runs the code of this library unless it asks for the
+     * extension
+     */
+    #[Before]
+    protected function withoutFastUuid(): void
+    {
+        $this->forgetFastUuidAnswer();
+
+        ReplacedFunctions::replace(
+            'extension_loaded',
+            static fn (string $extension): bool => $extension !== 'fast_uuid' && extension_loaded($extension),
+        );
+    }
 
     /**
      * Clears what the test set for the PHP functions that the tests replace
@@ -42,6 +61,8 @@ abstract class TestCase extends PHPUnitTestCase
     {
         (new ReflectionClass(MonotonicState::class))->setStaticPropertyValue('shared', null);
         (new ReflectionClass(GregorianState::class))->setStaticPropertyValue('shared', null);
+
+        $this->forgetFastUuidAnswer();
     }
 
     /**
@@ -57,6 +78,36 @@ abstract class TestCase extends PHPUnitTestCase
     {
         /** @var T & MockInterface */
         return Mockery::mock($class, ...$arguments);
+    }
+
+    /**
+     * Lets this library use the fast_uuid extension that PHP has loaded
+     *
+     * A test that calls this method needs the extension.
+     */
+    protected function useFastUuid(): void
+    {
+        $this->forgetFastUuidAnswer();
+
+        ReplacedFunctions::replace(
+            'extension_loaded',
+            static fn (string $extension): bool => extension_loaded($extension),
+        );
+    }
+
+    /**
+     * Makes this library act as if the fast_uuid extension is loaded and has
+     * the version
+     *
+     * A test that calls this method replaces every function of the extension
+     * that its code reaches.
+     */
+    protected function pretendFastUuid(string | false $version = '0.10.0'): void
+    {
+        $this->forgetFastUuidAnswer();
+
+        ReplacedFunctions::returns('extension_loaded', true);
+        ReplacedFunctions::returns('phpversion', $version);
     }
 
     /**
@@ -80,5 +131,13 @@ abstract class TestCase extends PHPUnitTestCase
         } finally {
             restore_error_handler();
         }
+    }
+
+    /**
+     * Makes this library ask again whether it can use the fast_uuid extension
+     */
+    private function forgetFastUuidAnswer(): void
+    {
+        (new ReflectionClass(FastUuidExtension::class))->setStaticPropertyValue('usable', null);
     }
 }

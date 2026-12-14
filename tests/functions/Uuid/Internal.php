@@ -38,3 +38,39 @@ function random_int(int $min, int $max): int
     /** @var int<0, 16383> */
     return ReplacedFunctions::call('random_int', $min, $max);
 }
+
+/**
+ * @return non-empty-string
+ */
+function uuid_from_bin(string $bytes): string
+{
+    /** @var non-empty-string */
+    return ReplacedFunctions::call('uuid_from_bin', $bytes);
+}
+
+/**
+ * @return non-empty-string
+ */
+function uuid_to_bin(string $uuid): string
+{
+    /** @var non-empty-string */
+    return ReplacedFunctions::call('uuid_to_bin', $uuid);
+}
+
+/**
+ * @return non-empty-string
+ */
+function uuid_v1(): string
+{
+    /** @var non-empty-string */
+    return ReplacedFunctions::call('uuid_v1');
+}
+
+/**
+ * @return non-empty-string
+ */
+function uuid_v6(): string
+{
+    /** @var non-empty-string */
+    return ReplacedFunctions::call('uuid_v6');
+}

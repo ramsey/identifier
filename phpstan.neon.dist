@@ -5,6 +5,8 @@ parameters:
     paths:
         - ./src
         - ./tests
+    scanFiles:
+        - ./stubs/fast_uuid.php
     ignoreErrors:
         -
             # This error results because MicrosoftGuidFactory uses StandardFactory

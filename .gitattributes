@@ -15,4 +15,5 @@
 /phpstan.neon.dist          export-ignore
 /phpunit.xml.dist           export-ignore
 /SECURITY.md                export-ignore
+/stubs/                     export-ignore
 /tests/                     export-ignore

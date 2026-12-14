@@ -29,6 +29,8 @@ final class ReplacedFunctions
      * of this package
      */
     public const array NAMES = [
+        'extension_loaded',
+        'fast_uuid_random_bytes',
         'file_get_contents',
         'function_exists',
         'getmypid',
@@ -37,11 +39,21 @@ final class ReplacedFunctions
         'microtime',
         'net_get_interfaces',
         'php_uname',
+        'phpversion',
         'posix_getegid',
         'posix_geteuid',
         'random_bytes',
         'random_int',
         'shell_exec',
+        'uuid_from_bin',
+        'uuid_to_bin',
+        'uuid_v1',
+        'uuid_v3',
+        'uuid_v4',
+        'uuid_v5',
+        'uuid_v6',
+        'uuid_v7',
+        'uuid_v8',
     ];
 
     /**

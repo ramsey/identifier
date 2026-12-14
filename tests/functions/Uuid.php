@@ -38,3 +38,48 @@ function random_int(int $min, int $max): int
     /** @var int */
     return ReplacedFunctions::call('random_int', $min, $max);
 }
+
+/**
+ * @return non-empty-string
+ */
+function uuid_v3(string $ns, string $name): string
+{
+    /** @var non-empty-string */
+    return ReplacedFunctions::call('uuid_v3', $ns, $name);
+}
+
+/**
+ * @return non-empty-string
+ */
+function uuid_v4(): string
+{
+    /** @var non-empty-string */
+    return ReplacedFunctions::call('uuid_v4');
+}
+
+/**
+ * @return non-empty-string
+ */
+function uuid_v5(string $ns, string $name): string
+{
+    /** @var non-empty-string */
+    return ReplacedFunctions::call('uuid_v5', $ns, $name);
+}
+
+/**
+ * @return non-empty-string
+ */
+function uuid_v7(): string
+{
+    /** @var non-empty-string */
+    return ReplacedFunctions::call('uuid_v7');
+}
+
+/**
+ * @return non-empty-string
+ */
+function uuid_v8(string $bytes): string
+{
+    /** @var non-empty-string */
+    return ReplacedFunctions::call('uuid_v8', $bytes);
+}
