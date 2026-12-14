@@ -121,23 +121,30 @@ final class UuidV2Factory implements TimeBasedUuidFactory
             throw new InvalidArgument('The local identifier must be a positive 32-bit integer');
         }
 
+        $node ??= $this->nic;
+
+        // A RandomNic is asked for its address only when this library makes the
+        // UUID, since the extension draws its own random node.
+        $isRandomNode = $node instanceof RandomNic;
+        $nodeBytes = null;
+
+        if (!$isRandomNode) {
+            $nodeBytes = Binary::getNodeBytes(
+                $node instanceof Nic ? $node->address() : (new StaticNic($node))->address(),
+            );
+        }
+
         if ($dateTime === null && FastUuidExtension::isUsable()) {
-            $uuid = $this->createWithExtension($localDomain, $localIdentifier, $node, $clockSequence);
+            $uuid = $this->createWithExtension($localDomain, $localIdentifier, $nodeBytes, $clockSequence);
 
             if ($uuid !== null) {
                 return $uuid;
             }
         }
 
-        if ($node === null) {
-            $node = $this->nic->address();
-        } elseif ($node instanceof Nic) {
-            $node = $node->address();
-        } else {
-            $node = (new StaticNic($node))->address();
+        if ($isRandomNode) {
+            $nodeBytes = Binary::getNodeBytes($node->address());
         }
-
-        $nodeBytes = Binary::getNodeBytes($node);
 
         if ($dateTime === null) {
             $intervals = Time::getIntervalsForSeconds(
@@ -174,33 +181,20 @@ final class UuidV2Factory implements TimeBasedUuidFactory
      *
      * The extension moves the timestamp of each UUID past the one before it
      * when it has both a node and a clock sequence, so this library creates
-     * that UUID itself. A node that is a RandomNic is left to the extension,
-     * which draws its own random node.
+     * that UUID itself.
      *
      * @param int<0, 4294967295> $localIdentifier
-     * @param Nic | int<0, 281474976710655> | non-empty-string | null $node
-     *
-     * @throws InvalidArgument if the node is not 1 to 12 hexadecimal
-     *     characters
-     * @throws RandomSourceFailure if PHP cannot get a random number from the
-     *     system
+     * @param string | null $nodeBytes The six bytes of the node, or null for a
+     *     random node, which the extension draws
      */
     private function createWithExtension(
         DceDomain $localDomain,
         int $localIdentifier,
-        Nic | int | string | null $node,
+        ?string $nodeBytes,
         ?int $clockSequence,
     ): ?UuidV2 {
-        $node ??= $this->nic;
-
-        if ($node instanceof RandomNic) {
-            $address = null;
-        } elseif ($clockSequence !== null) {
+        if ($nodeBytes !== null && $clockSequence !== null) {
             return null;
-        } else {
-            $address = bin2hex(Binary::getNodeBytes(
-                $node instanceof Nic ? $node->address() : (new StaticNic($node))->address(),
-            ));
         }
 
         try {
@@ -210,7 +204,7 @@ final class UuidV2Factory implements TimeBasedUuidFactory
             return new UuidV2(FastUuid::uuid2(
                 $localDomain->value,
                 $localIdentifier,
-                $address,
+                $nodeBytes === null ? null : bin2hex($nodeBytes),
                 $clockSequence === null ? null : ($clockSequence & 0x3f) << 8,
             )->toBytes());
         } catch (UuidExceptionInterface | RandomException) {

@@ -147,18 +147,33 @@ trait GeneratesGregorianString
         ?DateTimeInterface $dateTime,
         bool $reordered,
     ): string {
+        $node ??= $this->nic;
+
+        // A RandomNic is asked for its address only when this library makes the
+        // UUID, since the extension draws its own random node.
+        $isRandomNode = $node instanceof RandomNic;
+
+        if (!$isRandomNode) {
+            $this->keepNode($node instanceof Nic ? $node->address() : (new StaticNic($node))->address());
+        }
+
         // The fast_uuid extension has no function for version 6 with date-time.
         if (FastUuidExtension::isUsable() && !($reordered && $dateTime !== null)) {
-            $string = $this->gregorianStringFromExtension($node, $clockSequence, $dateTime, $reordered);
+            $string = $this->gregorianStringFromExtension(
+                $isRandomNode ? null : $this->lastNodeHexadecimal,
+                $clockSequence,
+                $dateTime,
+                $reordered,
+            );
 
             if ($string !== null) {
                 return $string;
             }
         }
 
-        $node ??= $this->nic;
-
-        $this->keepNode($node instanceof Nic ? $node->address() : (new StaticNic($node))->address());
+        if ($isRandomNode) {
+            $this->keepNode($node->address());
+        }
 
         if ($dateTime === null) {
             $intervals = $this->nextIntervals();
@@ -201,44 +216,33 @@ trait GeneratesGregorianString
      * Returns the string that the fast_uuid extension makes, or null when the
      * extension throws
      *
-     * A node that is a RandomNic is left to the fast_uuid extension, which
-     * draws its own random node. When the caller passes no clock sequence, the
-     * extension draws one for a RandomNic or a date-time; otherwise this method
-     * passes the one that this library keeps for the process.
+     * When the caller passes no clock sequence, the fast_uuid extension draws
+     * one for a random node or a date-time; otherwise this method passes the
+     * one that this library keeps for the process.
      *
-     * @param Nic | int<0, 281474976710655> | non-empty-string | null $node
+     * @param string | null $node The 12 hexadecimal characters of the node, or
+     *     null for a random node, which the extension draws
      * @param int | null $clockSequence The clock sequence, of which the last 14
      *     bits are used; or null when the caller passes none
      *
      * @return non-empty-string | null
      *
-     * @throws InvalidArgument if the node is not 1 to 12 hexadecimal
-     *     characters
      * @throws RandomSourceFailure if PHP cannot get a random number from the
      *     system
      */
     private function gregorianStringFromExtension(
-        Nic | int | string | null $node,
+        ?string $node,
         ?int $clockSequence,
         ?DateTimeInterface $dateTime,
         bool $reordered,
     ): ?string {
-        $node ??= $this->nic;
-
-        if ($node instanceof RandomNic) {
-            $address = null;
-        } else {
-            $this->keepNode($node instanceof Nic ? $node->address() : (new StaticNic($node))->address());
-            $address = $this->lastNodeHexadecimal;
-
-            // Other UUIDs made with this node may come from other processes,
-            // so each process uses its own clock sequence. The draw is outside
-            // the try, since RandomSourceFailure is a RandomException and the
-            // catch would hide it.
-            if ($clockSequence === null && $dateTime === null) {
-                $this->forgetClockSequenceOfAnotherProcess();
-                $clockSequence = $this->gregorianState->clockSequence ??= $this->randomClockSequence();
-            }
+        // Other UUIDs made with this node may come from other processes, so each
+        // process uses its own clock sequence. The draw is outside the try,
+        // since RandomSourceFailure is a RandomException and the catch would
+        // hide it.
+        if ($node !== null && $clockSequence === null && $dateTime === null) {
+            $this->forgetClockSequenceOfAnotherProcess();
+            $clockSequence = $this->gregorianState->clockSequence ??= $this->randomClockSequence();
         }
 
         // The extension refuses a clock sequence of more than 14 bits.
@@ -248,16 +252,16 @@ trait GeneratesGregorianString
 
         try {
             if ($dateTime !== null) {
-                return FastUuid::fromDateTime($dateTime, $address, $clockSequence)->toString();
+                return FastUuid::fromDateTime($dateTime, $node, $clockSequence)->toString();
             }
 
-            if ($address === null && $clockSequence === null) {
+            if ($node === null && $clockSequence === null) {
                 return $reordered ? uuid_v6() : uuid_v1();
             }
 
             return $reordered
-                ? FastUuid::uuid6($address, $clockSequence)->toString()
-                : FastUuid::uuid1($address, $clockSequence)->toString();
+                ? FastUuid::uuid6($node, $clockSequence)->toString()
+                : FastUuid::uuid1($node, $clockSequence)->toString();
         } catch (UuidExceptionInterface | RandomException) {
             return null;
         }

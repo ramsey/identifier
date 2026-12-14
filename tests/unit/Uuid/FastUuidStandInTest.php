@@ -7,12 +7,15 @@ namespace Ramsey\Test\Identifier\Uuid;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Ramsey\Identifier\Service\Dce\StaticDce;
+use Ramsey\Identifier\Service\Nic\Nic;
+use Ramsey\Identifier\Service\Nic\RandomNic;
 use Ramsey\Identifier\Uuid\DceDomain;
 use Ramsey\Identifier\Uuid\MicrosoftGuid;
 use Ramsey\Identifier\Uuid\UuidV1;
 use Ramsey\Identifier\Uuid\UuidV1Factory;
 use Ramsey\Identifier\Uuid\UuidV2;
 use Ramsey\Identifier\Uuid\UuidV2Factory;
+use Ramsey\Identifier\Uuid\UuidV6;
 use Ramsey\Identifier\Uuid\UuidV6Factory;
 use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
@@ -76,6 +79,34 @@ class FastUuidStandInTest extends TestCase
         $uuid = (new UuidV2Factory(new StaticDce(501)))->create(DceDomain::Group, 1000, 1);
 
         $this->assertSame('000003e8-833b-21ee-8501-010000000001', $uuid->toString());
+    }
+
+    public function testANicIsAskedForItsAddressOnceWhenTheExtensionThrows(): void
+    {
+        $factories = [
+            static fn (Nic $nic): UuidV1 => (new UuidV1Factory($nic))->create(),
+            static fn (Nic $nic): UuidV1 => (new UuidV1Factory())->create($nic),
+            static fn (Nic $nic): UuidV2 => (new UuidV2Factory(new StaticDce(501), $nic))->create(),
+            static fn (Nic $nic): UuidV2 => (new UuidV2Factory(new StaticDce(501)))->create(node: $nic),
+            static fn (Nic $nic): UuidV6 => (new UuidV6Factory($nic))->create(),
+            static fn (Nic $nic): UuidV6 => (new UuidV6Factory())->create($nic),
+        ];
+
+        foreach ($factories as $create) {
+            $nic = $this->mockery(Nic::class);
+            $nic->expects('address')->once()->andReturn('010000000001');
+
+            $this->assertSame('010000000001', $create($nic)->getNode());
+        }
+    }
+
+    public function testARandomNodeIsTheNodeOfTheProcessWhenTheExtensionThrows(): void
+    {
+        $node = (new RandomNic())->address();
+
+        $this->assertSame($node, (new UuidV1Factory())->create()->getNode());
+        $this->assertSame($node, (new UuidV2Factory(new StaticDce(501)))->create()->getNode());
+        $this->assertSame($node, (new UuidV6Factory())->create()->getNode());
     }
 
     public function testConversionsAreMadeByThisLibraryWhenTheExtensionThrows(): void
