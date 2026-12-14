@@ -27,9 +27,12 @@ namespace Ramsey\Identifier\Uuid\Internal;
 
 use DateTimeImmutable;
 use DateTimeInterface;
+use FastUuid\Exception\UuidExceptionInterface;
+use FastUuid\Uuid as FastUuid;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
+use Ramsey\Identifier\Internal\FastUuidExtension;
 use Ramsey\Identifier\Internal\UnixTime;
 use Ramsey\Identifier\Service\Nic\Nic;
 use Ramsey\Identifier\Service\Nic\RandomNic;
@@ -131,18 +134,18 @@ trait GeneratesGregorianString
         ?DateTimeInterface $dateTime,
         bool $reordered,
     ): string {
-        if ($node === null) {
-            $node = $this->nic->address();
-        } elseif ($node instanceof Nic) {
-            $node = $node->address();
-        } else {
-            $node = (new StaticNic($node))->address();
+        // The fast_uuid extension has no function for version 6 with date-time.
+        if (FastUuidExtension::isUsable() && !($reordered && $dateTime !== null)) {
+            $string = $this->gregorianStringFromExtension($node, $clockSequence, $dateTime, $reordered);
+
+            if ($string !== null) {
+                return $string;
+            }
         }
 
-        if ($node !== $this->lastNode) {
-            $this->lastNodeHexadecimal = bin2hex(Binary::getNodeBytes($node));
-            $this->lastNode = $node;
-        }
+        $node ??= $this->nic;
+
+        $this->keepNode($node instanceof Nic ? $node->address() : (new StaticNic($node))->address());
 
         if ($dateTime === null) {
             $intervals = $this->nextIntervals();
@@ -179,6 +182,76 @@ trait GeneratesGregorianString
             $intervals >> 48,
             $clockSequence & 0x3fff | 0x8000,
         ) . $this->lastNodeHexadecimal;
+    }
+
+    /**
+     * Returns the string that the fast_uuid extension makes, or null when the
+     * extension throws
+     *
+     * A node that is a RandomNic is left to the extension, which draws its own
+     * random node.
+     *
+     * @param Nic | int<0, 281474976710655> | non-empty-string | null $node
+     * @param int | null $clockSequence The clock sequence, of which the last 14
+     *     bits are used
+     *
+     * @return non-empty-string | null
+     *
+     * @throws InvalidArgument if the node is not 1 to 12 hexadecimal
+     *     characters
+     * @throws RandomSourceFailure if PHP cannot get a random number from the
+     *     system
+     */
+    private function gregorianStringFromExtension(
+        Nic | int | string | null $node,
+        ?int $clockSequence,
+        ?DateTimeInterface $dateTime,
+        bool $reordered,
+    ): ?string {
+        $node ??= $this->nic;
+
+        if ($node instanceof RandomNic) {
+            $address = null;
+        } else {
+            $this->keepNode($node instanceof Nic ? $node->address() : (new StaticNic($node))->address());
+            $address = $this->lastNodeHexadecimal;
+        }
+
+        // The extension refuses a clock sequence of more than 14 bits.
+        if ($clockSequence !== null) {
+            $clockSequence &= 0x3fff;
+        }
+
+        try {
+            if ($dateTime !== null) {
+                return FastUuid::fromDateTime($dateTime, $address, $clockSequence)->toString();
+            }
+
+            if ($address === null && $clockSequence === null) {
+                return $reordered ? uuid_v6() : uuid_v1();
+            }
+
+            return $reordered
+                ? FastUuid::uuid6($address, $clockSequence)->toString()
+                : FastUuid::uuid1($address, $clockSequence)->toString();
+        } catch (UuidExceptionInterface | RandomException) {
+            return null;
+        }
+    }
+
+    /**
+     * Keeps the node address and its 12 hexadecimal characters, since the
+     * address is nearly always the same one
+     *
+     * @throws InvalidArgument if the node is not 1 to 12 hexadecimal
+     *     characters
+     */
+    private function keepNode(string $node): void
+    {
+        if ($node !== $this->lastNode) {
+            $this->lastNodeHexadecimal = bin2hex(Binary::getNodeBytes($node));
+            $this->lastNode = $node;
+        }
     }
 
     /**

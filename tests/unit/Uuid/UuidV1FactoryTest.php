@@ -6,6 +6,7 @@ namespace Ramsey\Test\Identifier\Uuid;
 
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Internal\ReadableValue;
@@ -282,6 +283,71 @@ class UuidV1FactoryTest extends TestCase
         $uuid = $this->factory->create(clockSequence: 0x4001);
 
         $this->assertSame('8001', substr($uuid->toString(), 19, 4));
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    #[TestWith(['1582-10-15 00:00:00.000000'])]
+    #[TestWith(['2026-12-13 12:00:00.123456'])]
+    #[TestWith(['5236-03-31 21:21:00.684697'])]
+    public function testCreateForADateTime(string $dateTime): void
+    {
+        $dateTime = new DateTimeImmutable($dateTime . ' UTC');
+
+        $expected = $this->factory->create(1, 5, $dateTime)->toString();
+        $expectedWithNic = $this->factory->create(new StaticNic('0242ac130003'), 0x1ffff, $dateTime)->toString();
+
+        $this->useFastUuid();
+        $this->onlyTheExtensionCreates();
+
+        $this->assertSame($expected, $this->factory->create(1, 5, $dateTime)->toString());
+        $this->assertSame(
+            $expectedWithNic,
+            $this->factory->create(new StaticNic('0242ac130003'), 0x1ffff, $dateTime)->toString(),
+        );
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    #[TestWith(['1582-10-15 00:00:00.000000'])]
+    #[TestWith(['2026-12-13 12:00:00.123456'])]
+    #[TestWith(['5236-03-31 21:21:00.684697'])]
+    public function testCreateForADateTimeWithANodeAndNoClockSequence(string $dateTime): void
+    {
+        $dateTime = new DateTimeImmutable($dateTime . ' UTC');
+
+        $expected = $this->factory->create('0242ac130003', null, $dateTime);
+
+        $this->useFastUuid();
+        $this->onlyTheExtensionCreates();
+
+        $uuid = $this->factory->create('0242ac130003', null, $dateTime);
+
+        $this->assertSame(substr($expected->toString(), 0, 18), substr($uuid->toString(), 0, 18));
+        $this->assertSame('0342ac130003', $uuid->getNode());
+        $this->assertSame($expected->getNode(), $uuid->getNode());
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateForADateTimeOutOfRange(): void
+    {
+        $this->useFastUuid();
+
+        try {
+            $this->factory->create(1, 5, new DateTimeImmutable('1582-10-14 23:59:59.999999'));
+            $this->fail('A UUID was created for a date-time before the first one allowed');
+        } catch (InvalidArgument $exception) {
+            $this->assertSame(
+                'The date is earlier than the minimum value allowed for Gregorian time UUIDs: '
+                . '1582-10-14 23:59:59.999999 +00:00',
+                $exception->getMessage(),
+            );
+        }
+
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage(
+            'The date exceeds the maximum value allowed for Gregorian time UUIDs: 5236-03-31 21:21:00.684698',
+        );
+
+        $this->factory->create(1, 5, new DateTimeImmutable('5236-03-31 21:21:00.684698'));
     }
 
     public function testCreateFromIntegerThrowsWithCodeZeroForWrongVersion(): void

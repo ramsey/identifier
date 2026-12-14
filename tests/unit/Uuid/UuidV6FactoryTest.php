@@ -6,10 +6,12 @@ namespace Ramsey\Test\Identifier\Uuid;
 
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Service\Nic\Nic;
+use Ramsey\Identifier\Service\Nic\RandomNic;
 use Ramsey\Identifier\Service\Nic\StaticNic;
 use Ramsey\Identifier\Uuid\UuidV6;
 use Ramsey\Identifier\Uuid\UuidV6Factory;
@@ -290,6 +292,19 @@ class UuidV6FactoryTest extends TestCase
         $uuid = $this->factory->createFromDateTime(new DateTimeImmutable($dateTime));
 
         $this->assertSame($dateTime, $uuid->getDateTime()->format('Y-m-d H:i:s.u'));
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateForADateTimeKeepsTheNodeOfTheProcess(): void
+    {
+        $this->useFastUuid();
+
+        $dateTime = new DateTimeImmutable('2026-12-13 12:00:00.123456 UTC');
+        $first = $this->factory->create(dateTime: $dateTime);
+        $second = $this->factory->create(dateTime: $dateTime);
+
+        $this->assertSame((new RandomNic())->address(), $first->getNode());
+        $this->assertSame($first->getNode(), $second->getNode());
     }
 
     public function testCreateRollsOverClockSequenceAtFourteenBits(): void

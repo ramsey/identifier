@@ -5,12 +5,16 @@ declare(strict_types=1);
 namespace Ramsey\Test\Identifier\Uuid\Internal;
 
 use DateTimeImmutable;
+use FastUuid\Exception\UnsupportedOperationException;
 use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Service\Nic\Nic;
+use Ramsey\Identifier\Service\Nic\RandomNic;
 use Ramsey\Identifier\Service\Nic\StaticNic;
 use Ramsey\Identifier\Uuid\Internal\GregorianState;
 use Ramsey\Identifier\Uuid\UuidV1Factory;
@@ -20,6 +24,7 @@ use Ramsey\Test\Identifier\TestCase;
 use Random\RandomException;
 
 use function array_shift;
+use function count;
 use function hexdec;
 use function substr;
 
@@ -499,6 +504,242 @@ class GeneratesGregorianStringTest extends TestCase
             $this->assertSame(1, $uuid->compareTo($previous));
             $previous = $uuid;
         }
+    }
+
+    /**
+     * @return array<string, array{version: int}>
+     */
+    public static function versionProvider(): array
+    {
+        return [
+            'version 1' => ['version' => 1],
+            'version 6' => ['version' => 6],
+        ];
+    }
+
+    /**
+     * @return array<string, array{version: int, function: string}>
+     */
+    public static function versionAndFunctionProvider(): array
+    {
+        return [
+            'version 1' => ['version' => 1, 'function' => 'uuid_v1'],
+            'version 6' => ['version' => 6, 'function' => 'uuid_v6'],
+        ];
+    }
+
+    /**
+     * @return array<string, array{
+     *     version: int,
+     *     node: Nic | int<0, 281474976710655> | non-empty-string | null,
+     *     nic: Nic | null,
+     *     expected: string,
+     * }>
+     */
+    public static function nodeProvider(): array
+    {
+        $cases = [];
+
+        foreach ([1, 6] as $version) {
+            $cases["version $version, integer 1"] = [
+                'version' => $version,
+                'node' => 1,
+                'nic' => null,
+                'expected' => '010000000001',
+            ];
+            $cases["version $version, string '1'"] = [
+                'version' => $version,
+                'node' => '1',
+                'nic' => null,
+                'expected' => '010000000001',
+            ];
+            $cases["version $version, string of 12 characters"] = [
+                'version' => $version,
+                'node' => '0242ac130003',
+                'nic' => null,
+                'expected' => '0342ac130003',
+            ];
+            $cases["version $version, StaticNic"] = [
+                'version' => $version,
+                'node' => new StaticNic(1),
+                'nic' => null,
+                'expected' => '010000000001',
+            ];
+            $cases["version $version, NIC of the factory"] = [
+                'version' => $version,
+                'node' => null,
+                'nic' => new StaticNic(1),
+                'expected' => '010000000001',
+            ];
+        }
+
+        return $cases;
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('versionProvider')]
+    public function testCreateLeavesARandomNodeToTheExtension(int $version): void
+    {
+        $this->useFastUuid();
+
+        $factory = $this->factoryFor($version);
+
+        foreach ([$factory->create(), $factory->create(), $factory->create(new RandomNic())] as $uuid) {
+            $this->assertSame(1, hexdec($uuid->getNode()[1]) & 1);
+        }
+
+        $this->assertNotSame($factory->create()->getNode(), $factory->create()->getNode());
+        $this->assertNotSame(
+            $factory->create(new RandomNic())->getNode(),
+            $factory->create(new RandomNic())->getNode(),
+        );
+    }
+
+    /**
+     * @param Nic | int<0, 281474976710655> | non-empty-string | null $node
+     */
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('nodeProvider')]
+    public function testCreatePassesTheCallersNode(
+        int $version,
+        Nic | int | string | null $node,
+        ?Nic $nic,
+        string $expected,
+    ): void {
+        $this->useFastUuid();
+        $this->onlyTheExtensionCreates();
+
+        $uuid = $this->factoryFor($version, $nic)->create($node);
+
+        $this->assertSame($expected, $uuid->getNode());
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('versionProvider')]
+    public function testCreatePassesTheLast14BitsOfTheClockSequence(int $version): void
+    {
+        $this->useFastUuid();
+        $this->onlyTheExtensionCreates();
+
+        $factory = $this->factoryFor($version);
+
+        $this->assertSame('8005', substr($factory->create(clockSequence: 5)->toString(), 19, 4));
+        $this->assertSame('bfff', substr($factory->create(clockSequence: 0x1ffff)->toString(), 19, 4));
+        $this->assertSame('bfff', substr($factory->create(clockSequence: -1)->toString(), 19, 4));
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('versionProvider')]
+    public function testCreateGivesEachUuidItsOwnClockSequence(int $version): void
+    {
+        $this->useFastUuid();
+
+        $factory = $this->factoryFor($version, new StaticNic(1));
+        $clockSequences = [];
+
+        for ($i = 0; $i < 20; $i++) {
+            $clockSequences[substr($factory->create()->toString(), 19, 4)] = true;
+        }
+
+        $this->assertGreaterThan(1, count($clockSequences));
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateIncreasesTheTimestamp(): void
+    {
+        $this->useFastUuid();
+        $this->onlyTheExtensionCreates();
+
+        $factories = [1 => $this->factoryFor(1), 6 => $this->factoryFor(6)];
+        $previous = 0;
+
+        for ($i = 0; $i < 1000; $i++) {
+            $version = $i % 2 === 0 ? 1 : 6;
+            $timestamp = $this->timestamp($version, $factories[$version]->create()->toString());
+
+            $this->assertGreaterThan($previous, $timestamp);
+
+            $previous = $timestamp;
+        }
+    }
+
+    #[DataProvider('versionAndFunctionProvider')]
+    public function testCreateMakesTheUuidItselfWhenTheFunctionThrowsARandomException(
+        int $version,
+        string $function,
+    ): void {
+        $factory = $this->factoryFor($version);
+
+        $expected = $this->uuidOfTheLibrary($factory);
+
+        $this->pretendFastUuid();
+
+        ReplacedFunctions::throws($function, new RandomException('The extension failed'));
+
+        $this->assertSame($expected, $factory->create()->toString());
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('versionAndFunctionProvider')]
+    public function testCreateMakesTheUuidItselfWhenTheFunctionThrows(int $version, string $function): void
+    {
+        $factory = $this->factoryFor($version);
+
+        $expected = $this->uuidOfTheLibrary($factory);
+
+        $this->pretendFastUuid();
+
+        ReplacedFunctions::throws($function, new UnsupportedOperationException('The extension failed'));
+
+        $this->assertSame($expected, $factory->create()->toString());
+    }
+
+    #[DataProvider('versionProvider')]
+    public function testCreateRefusesANodeThatIsNotAnAddressWhenTheExtensionIsLoaded(int $version): void
+    {
+        $this->pretendFastUuid();
+
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('The NIC address must be a positive 48-bit integer or hexadecimal string');
+
+        $this->factoryFor($version)->create('xyz');
+    }
+
+    /**
+     * Returns the string that this library makes for the system's time, and
+     * sets the state back to what it was before
+     */
+    private function uuidOfTheLibrary(UuidV1Factory | UuidV6Factory $factory): string
+    {
+        $this->times(1700000000.0);
+
+        $state = GregorianState::shared();
+        $string = $factory->create()->toString();
+
+        $state->lastIntervals = -1;
+        $state->lastReadIntervals = null;
+        $state->clockSequence = null;
+
+        return $string;
+    }
+
+    private function factoryFor(int $version, ?Nic $nic = null): UuidV1Factory | UuidV6Factory
+    {
+        $nic ??= new RandomNic();
+
+        return $version === 1 ? new UuidV1Factory($nic) : new UuidV6Factory($nic);
+    }
+
+    /**
+     * Returns the 60-bit timestamp of the string
+     */
+    private function timestamp(int $version, string $uuid): int
+    {
+        $hexadecimal = $version === 1
+            ? substr($uuid, 15, 3) . substr($uuid, 9, 4) . substr($uuid, 0, 8)
+            : substr($uuid, 0, 8) . substr($uuid, 9, 4) . substr($uuid, 15, 3);
+
+        return (int) hexdec($hexadecimal);
     }
 
     /**

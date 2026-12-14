@@ -6,6 +6,7 @@ namespace Ramsey\Test\Identifier;
 
 use Closure;
 use ErrorException;
+use LogicException;
 use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use Mockery\MockInterface;
@@ -93,6 +94,20 @@ abstract class TestCase extends PHPUnitTestCase
             'extension_loaded',
             static fn (string $extension): bool => extension_loaded($extension),
         );
+    }
+
+    /**
+     * Makes the functions that this library's own code calls for the time and
+     * for random numbers throw, so that a test that calls useFastUuid() fails
+     * unless the extension does the work
+     */
+    protected function onlyTheExtensionCreates(): void
+    {
+        $failure = new LogicException('This library made the UUID itself');
+
+        ReplacedFunctions::throws('microtime', $failure);
+        ReplacedFunctions::throws('random_int', $failure);
+        ReplacedFunctions::throws('random_bytes', $failure);
     }
 
     /**
