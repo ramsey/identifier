@@ -158,7 +158,7 @@ trait GeneratesGregorianString
         }
 
         // The fast_uuid extension has no function for version 6 with date-time.
-        if (FastUuidExtension::isUsable() && !($reordered && $dateTime !== null)) {
+        if ((FastUuidExtension::$usable ?? FastUuidExtension::isUsable()) && !($reordered && $dateTime !== null)) {
             $string = $this->gregorianStringFromExtension(
                 $isRandomNode ? null : $this->lastNodeHexadecimal,
                 $clockSequence,

@@ -71,7 +71,7 @@ final class UuidV8Factory implements UuidFactoryInterface
             throw new InvalidArgument('To create a version 8 UUID, the bytes must be a 16-byte octet string');
         }
 
-        if (FastUuidExtension::isUsable()) {
+        if (FastUuidExtension::$usable ?? FastUuidExtension::isUsable()) {
             $fromGeneratedString = self::$fromGeneratedString ??= Closure::bind(
                 static fn (): Closure => UuidV8::generatedStringCreator(),
                 null,

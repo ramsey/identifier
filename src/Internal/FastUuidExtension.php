@@ -41,7 +41,15 @@ final class FastUuidExtension
 {
     private const string MINIMUM_VERSION = '0.10.0';
 
-    private static ?bool $usable = null;
+    /**
+     * Whether this library can use the extension, or null until isUsable() is
+     * first called
+     *
+     * Code that creates or converts an identifier reads this property and calls
+     * isUsable() only when it is null, since reading a property takes less time
+     * than calling a method. Only isUsable() sets it.
+     */
+    public static ?bool $usable = null;
 
     /**
      * @codeCoverageIgnore

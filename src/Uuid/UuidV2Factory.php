@@ -134,7 +134,7 @@ final class UuidV2Factory implements TimeBasedUuidFactory
             );
         }
 
-        if ($dateTime === null && FastUuidExtension::isUsable()) {
+        if ($dateTime === null && (FastUuidExtension::$usable ?? FastUuidExtension::isUsable())) {
             $uuid = $this->createWithExtension($localDomain, $localIdentifier, $nodeBytes, $clockSequence);
 
             if ($uuid !== null) {

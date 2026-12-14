@@ -210,7 +210,7 @@ trait Standard
             return $this->bytes;
         }
 
-        if (strlen($this->uuid) === 36 && FastUuidExtension::isUsable()) {
+        if (strlen($this->uuid) === 36 && (FastUuidExtension::$usable ?? FastUuidExtension::isUsable())) {
             try {
                 return $this->bytes = uuid_to_bin($this->uuid);
             } catch (UuidExceptionInterface) {
@@ -267,7 +267,7 @@ trait Standard
             return $this->string;
         }
 
-        if (strlen($this->uuid) === 16 && FastUuidExtension::isUsable()) {
+        if (strlen($this->uuid) === 16 && (FastUuidExtension::$usable ?? FastUuidExtension::isUsable())) {
             try {
                 return $this->string = uuid_from_bin($this->uuid);
             } catch (UuidExceptionInterface) {
@@ -347,7 +347,7 @@ trait Standard
             return null;
         }
 
-        if (FastUuidExtension::isUsable()) {
+        if (FastUuidExtension::$usable ?? FastUuidExtension::isUsable()) {
             try {
                 return uuid_to_bin($value);
             } catch (UuidExceptionInterface) {

@@ -117,7 +117,7 @@ final class Time
 
         $version = $uuid->getVersion();
 
-        if (!$uuid instanceof MicrosoftGuid && FastUuidExtension::isUsable()) {
+        if (!$uuid instanceof MicrosoftGuid && (FastUuidExtension::$usable ?? FastUuidExtension::isUsable())) {
             try {
                 return FastUuid::fromBytes($bytes)->getDateTime();
             } catch (UuidExceptionInterface) {

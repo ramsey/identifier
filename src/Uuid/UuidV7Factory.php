@@ -84,7 +84,7 @@ final class UuidV7Factory implements TimeBasedUuidFactory
             UuidV7::class,
         )();
 
-        if ($dateTime === null && FastUuidExtension::isUsable()) {
+        if ($dateTime === null && (FastUuidExtension::$usable ?? FastUuidExtension::isUsable())) {
             try {
                 return $fromGeneratedString(uuid_v7());
             } catch (UuidExceptionInterface | RandomException) {

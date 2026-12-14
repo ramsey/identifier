@@ -55,7 +55,7 @@ final class RandomBytes
      */
     public static function generate(int $length): string
     {
-        if (FastUuidExtension::isUsable()) {
+        if (FastUuidExtension::$usable ?? FastUuidExtension::isUsable()) {
             try {
                 return fast_uuid_random_bytes($length);
             } catch (UuidExceptionInterface | RandomException) {

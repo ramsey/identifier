@@ -75,7 +75,7 @@ final class UuidV3Factory implements UuidFactoryInterface
             ? $namespace->value
             : Binary::getNetworkBytes($namespace);
 
-        if (FastUuidExtension::isUsable()) {
+        if (FastUuidExtension::$usable ?? FastUuidExtension::isUsable()) {
             $fromGeneratedString = self::$fromGeneratedString ??= Closure::bind(
                 static fn (): Closure => UuidV3::generatedStringCreator(),
                 null,

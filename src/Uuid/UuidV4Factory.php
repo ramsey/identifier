@@ -75,7 +75,7 @@ final class UuidV4Factory implements UuidFactoryInterface
             UuidV4::class,
         )();
 
-        if (FastUuidExtension::isUsable()) {
+        if (FastUuidExtension::$usable ?? FastUuidExtension::isUsable()) {
             try {
                 return $fromGeneratedString(uuid_v4());
             } catch (UuidExceptionInterface | RandomException) {
