@@ -39,6 +39,7 @@
         <exclude-pattern>src/Uuid/Internal/GeneratesGregorianString.php</exclude-pattern>
         <exclude-pattern>src/Uuid/UuidV2Factory.php</exclude-pattern>
         <exclude-pattern>src/Uuid/UuidV4Factory.php</exclude-pattern>
+        <exclude-pattern>src/Uuid/UuidV7Factory.php</exclude-pattern>
     </rule>
 
 </ruleset>

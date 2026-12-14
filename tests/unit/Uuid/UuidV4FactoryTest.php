@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Ramsey\Test\Identifier\Uuid;
 
+use FastUuid\Exception\UnsupportedOperationException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Internal\ReadableValue;
@@ -13,6 +15,7 @@ use Ramsey\Identifier\Uuid\UuidV4Factory;
 use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
 use Random\RandomException;
+use RuntimeException;
 
 use function dechex;
 use function hex2bin;
@@ -235,6 +238,55 @@ class UuidV4FactoryTest extends TestCase
         }
 
         return $cases;
+    }
+
+    public function testCreatePassesOnTheStringOfTheExtension(): void
+    {
+        $this->pretendFastUuid();
+
+        ReplacedFunctions::returns('uuid_v4', '4d7a8000-8000-4000-8000-000000000001');
+        ReplacedFunctions::throws('random_bytes', new RuntimeException('PHP was reached'));
+
+        $uuid = $this->factory->create();
+
+        $this->assertSame('4d7a8000-8000-4000-8000-000000000001', $uuid->toString());
+    }
+
+    public function testCreateMakesTheUuidItselfWhenTheExtensionThrows(): void
+    {
+        $this->pretendFastUuid();
+
+        ReplacedFunctions::throws('uuid_v4', new RandomException('The extension failed'));
+        ReplacedFunctions::returns(
+            'random_bytes',
+            "\x01\x02\x03\x04\x05\x06\x07\x08\x09\xfa\x0b\x0c\x0d\x0e\x0f\x10\x11\x12",
+        );
+
+        $this->assertSame('01020304-5060-4809-a0b0-0d0e0f101112', $this->factory->create()->toString());
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateMakesTheUuidItselfWhenTheExtensionThrowsItsOwnException(): void
+    {
+        $this->pretendFastUuid();
+
+        ReplacedFunctions::throws('uuid_v4', new UnsupportedOperationException('The extension failed'));
+        ReplacedFunctions::returns(
+            'random_bytes',
+            "\x01\x02\x03\x04\x05\x06\x07\x08\x09\xfa\x0b\x0c\x0d\x0e\x0f\x10\x11\x12",
+        );
+
+        $this->assertSame('01020304-5060-4809-a0b0-0d0e0f101112', $this->factory->create()->toString());
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateWithTheLoadedExtension(): void
+    {
+        $this->useFastUuid();
+
+        $uuid = $this->factory->create();
+
+        $this->assertTrue((new UuidV4($uuid->toString()))->equals($uuid));
     }
 
     public function testCreateReturnsAUuidTheConstructorAccepts(): void

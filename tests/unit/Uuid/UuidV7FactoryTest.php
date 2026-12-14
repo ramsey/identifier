@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Ramsey\Test\Identifier\Uuid;
 
 use DateTimeImmutable;
+use FastUuid\Exception\UnsupportedOperationException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
@@ -15,10 +17,13 @@ use Ramsey\Identifier\Uuid\UuidV7Factory;
 use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
 use Random\RandomException;
+use RuntimeException;
 
+use function abs;
 use function gmdate;
 use function str_repeat;
 use function substr;
+use function time;
 
 class UuidV7FactoryTest extends TestCase
 {
@@ -53,6 +58,83 @@ class UuidV7FactoryTest extends TestCase
         ReplacedFunctions::returns('random_bytes', "\xff\xff\xff\xff\xff\xff\xff\xff");
 
         $uuid = $this->factory->create(new DateTimeImmutable('@1700000000.123456'));
+
+        $this->assertSame('018bcfe5-687b-774b-bfff-ffffffffffff', $uuid->toString());
+    }
+
+    public function testCreatePassesOnTheStringOfTheExtension(): void
+    {
+        $this->pretendFastUuid();
+
+        ReplacedFunctions::returns('uuid_v7', '018bcfe5-687b-774b-bfff-ffffffffffff');
+        ReplacedFunctions::throws('microtime', new RuntimeException('The system time was read'));
+
+        $uuid = $this->factory->create();
+
+        $this->assertSame('018bcfe5-687b-774b-bfff-ffffffffffff', $uuid->toString());
+    }
+
+    public function testCreateMakesTheUuidItselfWhenTheExtensionThrows(): void
+    {
+        $this->pretendFastUuid();
+
+        ReplacedFunctions::throws('uuid_v7', new RandomException('The extension failed'));
+        ReplacedFunctions::throws('fast_uuid_random_bytes', new RandomException('The extension failed'));
+        ReplacedFunctions::returns('microtime', 1700000000.123456);
+        ReplacedFunctions::returns('random_bytes', "\xff\xff\xff\xff\xff\xff\xff\xff");
+
+        $this->assertSame('018bcfe5-687b-774b-bfff-ffffffffffff', $this->factory->create()->toString());
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateMakesTheUuidItselfWhenTheExtensionThrowsItsOwnException(): void
+    {
+        $this->pretendFastUuid();
+
+        ReplacedFunctions::throws('uuid_v7', new UnsupportedOperationException('The extension failed'));
+        ReplacedFunctions::throws('fast_uuid_random_bytes', new UnsupportedOperationException('The extension failed'));
+        ReplacedFunctions::returns('microtime', 1700000000.123456);
+        ReplacedFunctions::returns('random_bytes', "\xff\xff\xff\xff\xff\xff\xff\xff");
+
+        $this->assertSame('018bcfe5-687b-774b-bfff-ffffffffffff', $this->factory->create()->toString());
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateWithTheLoadedExtension(): void
+    {
+        $this->useFastUuid();
+
+        $other = new UuidV7Factory();
+        $before = time();
+        $first = $this->factory->create();
+        $previous = $first;
+
+        $this->assertTrue((new UuidV7($first->toString()))->equals($first));
+        $this->assertLessThanOrEqual(1, abs((int) $first->getDateTime()->format('U') - $before));
+
+        for ($i = 0; $i < 1000; $i++) {
+            $uuid = ($i % 2 === 0 ? $other : $this->factory)->create();
+
+            $this->assertGreaterThan(0, $uuid->compareTo($previous));
+            $previous = $uuid;
+        }
+    }
+
+    public function testCreateForADateTimeDoesNotAskTheExtension(): void
+    {
+        $this->pretendFastUuid();
+
+        ReplacedFunctions::throws('uuid_v7', new RuntimeException('The extension was reached'));
+        ReplacedFunctions::throws('fast_uuid_random_bytes', new RandomException('The extension failed'));
+        ReplacedFunctions::returns('random_bytes', "\xff\xff\xff\xff\xff\xff\xff\xff");
+
+        $dateTime = new DateTimeImmutable('@1700000000.123456');
+
+        $this->assertSame('018bcfe5-687b-774b-bfff-ffffffffffff', $this->factory->create($dateTime)->toString());
+
+        $this->resetSharedState();
+
+        $uuid = (new UuidV7Factory())->createFromDateTime($dateTime);
 
         $this->assertSame('018bcfe5-687b-774b-bfff-ffffffffffff', $uuid->toString());
     }

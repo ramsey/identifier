@@ -27,13 +27,16 @@ namespace Ramsey\Identifier\Uuid;
 
 use Closure;
 use DateTimeInterface;
+use FastUuid\Exception\UuidExceptionInterface;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
+use Ramsey\Identifier\Internal\FastUuidExtension;
 use Ramsey\Identifier\Internal\GeneratesMonotonicSequence;
 use Ramsey\Identifier\TimeBasedUuidFactory;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
+use Random\RandomException;
 
 use function sprintf;
 use function strlen;
@@ -72,6 +75,20 @@ final class UuidV7Factory implements TimeBasedUuidFactory
     #[Override]
     public function create(?DateTimeInterface $dateTime = null): UuidV7
     {
+        $fromGeneratedString = self::$fromGeneratedString ??= Closure::bind(
+            static fn (): Closure => UuidV7::generatedStringCreator(),
+            null,
+            UuidV7::class,
+        )();
+
+        if ($dateTime === null && FastUuidExtension::isUsable()) {
+            try {
+                return $fromGeneratedString(uuid_v7());
+            } catch (UuidExceptionInterface | RandomException) {
+                // This library's own code, below, creates the UUID.
+            }
+        }
+
         $sequence = $dateTime === null
             ? $this->nextForSystemTime()
             : $this->nextForDateTime($dateTime, 'Unix Epoch time UUIDs');
@@ -79,11 +96,7 @@ final class UuidV7Factory implements TimeBasedUuidFactory
         $millisecond = $sequence->millisecond;
         $counter = $sequence->counter;
 
-        return (self::$fromGeneratedString ??= Closure::bind(
-            static fn (): Closure => UuidV7::generatedStringCreator(),
-            null,
-            UuidV7::class,
-        )())(sprintf(
+        return $fromGeneratedString(sprintf(
             '%08x-%04x-7%03x-%04x-%012x',
             $millisecond >> 16,
             $millisecond & 0xffff,

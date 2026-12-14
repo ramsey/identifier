@@ -26,9 +26,11 @@ declare(strict_types=1);
 namespace Ramsey\Identifier\Uuid;
 
 use Closure;
+use FastUuid\Exception\UuidExceptionInterface;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
+use Ramsey\Identifier\Internal\FastUuidExtension;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 use Ramsey\Identifier\UuidFactory as UuidFactoryInterface;
 use Random\RandomException;
@@ -64,6 +66,20 @@ final class UuidV4Factory implements UuidFactoryInterface
     #[Override]
     public function create(): UuidV4
     {
+        $fromGeneratedString = self::$fromGeneratedString ??= Closure::bind(
+            static fn (): Closure => UuidV4::generatedStringCreator(),
+            null,
+            UuidV4::class,
+        )();
+
+        if (FastUuidExtension::isUsable()) {
+            try {
+                return $fromGeneratedString(uuid_v4());
+            } catch (UuidExceptionInterface | RandomException) {
+                // This library's own code, below, creates the UUID.
+            }
+        }
+
         try {
             $string = bin2hex(random_bytes(18));
         } catch (RandomException $exception) {
@@ -76,11 +92,7 @@ final class UuidV4Factory implements UuidFactoryInterface
         $string[14] = '4';
         $string[19] = self::VARIANT[$string[19]];
 
-        return (self::$fromGeneratedString ??= Closure::bind(
-            static fn (): Closure => UuidV4::generatedStringCreator(),
-            null,
-            UuidV4::class,
-        )())($string);
+        return $fromGeneratedString($string);
     }
 
     /**
