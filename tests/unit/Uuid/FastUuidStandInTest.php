@@ -6,7 +6,10 @@ namespace Ramsey\Test\Identifier\Uuid;
 
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Ramsey\Identifier\Service\Dce\StaticDce;
+use Ramsey\Identifier\Uuid\DceDomain;
 use Ramsey\Identifier\Uuid\UuidV1Factory;
+use Ramsey\Identifier\Uuid\UuidV2Factory;
 use Ramsey\Identifier\Uuid\UuidV6Factory;
 use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
@@ -60,5 +63,15 @@ class FastUuidStandInTest extends TestCase
         $uuid = (new UuidV1Factory())->create(1, 5, $dateTime);
 
         $this->assertSame('b8f8f680-f6ec-11f1-8005-010000000001', $uuid->toString());
+    }
+
+    public function testVersion2IsMadeByThisLibraryWhenTheExtensionThrows(): void
+    {
+        ReplacedFunctions::returns('microtime', 1700000000.0);
+        ReplacedFunctions::returns('random_int', 5);
+
+        $uuid = (new UuidV2Factory(new StaticDce(501)))->create(DceDomain::Group, 1000, 1);
+
+        $this->assertSame('000003e8-833b-21ee-8501-010000000001', $uuid->toString());
     }
 }

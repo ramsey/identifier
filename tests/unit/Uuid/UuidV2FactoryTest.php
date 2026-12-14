@@ -7,15 +7,20 @@ namespace Ramsey\Test\Identifier\Uuid;
 use DateTimeImmutable;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\Internal\ReadableValue;
+use Ramsey\Identifier\Service\Dce\Dce;
+use Ramsey\Identifier\Service\Dce\DceIdentifierNotFound;
 use Ramsey\Identifier\Service\Dce\StaticDce;
 use Ramsey\Identifier\Service\Nic\Nic;
+use Ramsey\Identifier\Service\Nic\RandomNic;
 use Ramsey\Identifier\Service\Nic\StaticNic;
 use Ramsey\Identifier\Uuid\DceDomain;
+use Ramsey\Identifier\Uuid\Internal\Binary;
 use Ramsey\Identifier\Uuid\UuidV2;
 use Ramsey\Identifier\Uuid\UuidV2Factory;
 use Ramsey\Test\Identifier\ReplacedFunctions;
@@ -23,9 +28,11 @@ use Ramsey\Test\Identifier\TestCase;
 use Random\RandomException;
 
 use function array_shift;
+use function bin2hex;
 use function hexdec;
 use function sprintf;
 use function substr;
+use function time;
 
 use const NAN;
 
@@ -273,6 +280,252 @@ class UuidV2FactoryTest extends TestCase
         );
 
         $this->assertSame('7fffffff-3cf7-21ed-bf02-3d1239b4f540', $uuid->toString());
+    }
+
+    /**
+     * @return array<string, array{DceDomain, int<0, 4294967295>}>
+     */
+    public static function domainAndIdentifierProvider(): array
+    {
+        $cases = [];
+
+        foreach (DceDomain::cases() as $domain) {
+            foreach ([0, 1000, 4294967295] as $identifier) {
+                $cases["{$domain->name}, $identifier"] = [$domain, $identifier];
+            }
+        }
+
+        return $cases;
+    }
+
+    /**
+     * @param int<0, 4294967295> $localIdentifier
+     */
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('domainAndIdentifierProvider')]
+    public function testCreateWithTheLoadedExtension(DceDomain $domain, int $localIdentifier): void
+    {
+        $this->useFastUuid();
+        $this->onlyTheExtensionCreates();
+
+        $before = time();
+        $uuid = $this->factory->create($domain, $localIdentifier);
+        $after = time();
+
+        $this->assertSame($domain, $uuid->getLocalDomain());
+        $this->assertSame($localIdentifier, $uuid->getLocalIdentifier());
+        $this->assertSame(1, hexdec($uuid->getNode()[1]) & 1);
+
+        // A version 2 UUID has the first 28 bits of the timestamp, which
+        // change every 7 minutes and 9.4967296 seconds.
+        $this->assertGreaterThanOrEqual($before - 430, $uuid->getDateTime()->getTimestamp());
+        $this->assertLessThanOrEqual($after, $uuid->getDateTime()->getTimestamp());
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateFindsTheLocalIdentifierItself(): void
+    {
+        $dce = $this->mockery(Dce::class);
+        $dce->expects('userId')->andReturn(501);
+        $dce->expects('groupId')->andReturn(20);
+        $dce->expects('orgId')->andReturn(7);
+
+        $factory = new UuidV2Factory($dce);
+
+        $this->useFastUuid();
+        $this->onlyTheExtensionCreates();
+
+        $this->assertSame(501, $factory->create()->getLocalIdentifier());
+        $this->assertSame(20, $factory->create(DceDomain::Group)->getLocalIdentifier());
+        $this->assertSame(7, $factory->create(DceDomain::Org)->getLocalIdentifier());
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateThrowsWhenTheLocalIdentifierIsNotFound(): void
+    {
+        $failure = new DceIdentifierNotFound('No identifier');
+
+        $dce = $this->mockery(Dce::class);
+        $dce->expects('userId')->andThrow($failure);
+
+        $this->useFastUuid();
+        $this->onlyTheExtensionCreates();
+
+        try {
+            (new UuidV2Factory($dce))->create();
+            $this->fail('The factory created a UUID without a local identifier');
+        } catch (DceIdentifierNotFound $exception) {
+            $this->assertSame($failure, $exception);
+        }
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreatePassesTheLastSixBitsOfTheClockSequence(): void
+    {
+        $this->useFastUuid();
+        $this->onlyTheExtensionCreates();
+
+        $factory = new UuidV2Factory(new StaticDce(501), new StaticNic(1));
+        $node = new RandomNic();
+
+        $this->assertSame('92', substr($factory->create(clockSequence: 0x12, node: $node)->toString(), 19, 2));
+        $this->assertSame('bf', substr($factory->create(clockSequence: 0x7f, node: $node)->toString(), 19, 2));
+        $this->assertSame('bf', substr($factory->create(clockSequence: -1, node: $node)->toString(), 19, 2));
+    }
+
+    /**
+     * @return array<string, array{Nic | int<0, 281474976710655> | non-empty-string | null, Nic | null, string}>
+     */
+    public static function nodeProvider(): array
+    {
+        return [
+            'integer 1' => [1, null, '010000000001'],
+            "string '1'" => ['1', null, '010000000001'],
+            'string of 12 characters' => ['0242ac130003', null, '0342ac130003'],
+            'StaticNic' => [new StaticNic(1), null, '010000000001'],
+            'NIC of the factory' => [null, new StaticNic(1), '010000000001'],
+        ];
+    }
+
+    /**
+     * @param Nic | int<0, 281474976710655> | non-empty-string | null $node
+     */
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('nodeProvider')]
+    public function testCreatePassesTheCallersNode(Nic | int | string | null $node, ?Nic $nic, string $expected): void
+    {
+        $this->useFastUuid();
+        $this->onlyTheExtensionCreates();
+
+        $factory = $nic === null ? $this->factory : new UuidV2Factory(new StaticDce(501), $nic);
+
+        $this->assertSame($expected, $factory->create(localIdentifier: 1, node: $node)->getNode());
+
+        // Without a clock sequence, the extension keeps the timestamp at the
+        // current time instead of moving it ahead for each UUID.
+        for ($i = 0; $i < 5; $i++) {
+            $uuid = $factory->create(localIdentifier: 1, node: $node);
+        }
+
+        $this->assertLessThanOrEqual(time(), $uuid->getDateTime()->getTimestamp());
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreatePassesTheNodeOfACallersOwnNic(): void
+    {
+        $nic = $this->mockery(Nic::class);
+        $nic->expects('address')->andReturn('0242ac130003');
+
+        $shortNic = $this->mockery(Nic::class);
+        $shortNic->expects('address')->andReturn('abc');
+
+        $this->useFastUuid();
+        $this->onlyTheExtensionCreates();
+
+        $this->assertSame('0242ac130003', $this->factory->create(localIdentifier: 1, node: $nic)->getNode());
+        $this->assertSame('000000000abc', $this->factory->create(localIdentifier: 1, node: $shortNic)->getNode());
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateLeavesARandomNodeToTheExtension(): void
+    {
+        $address = (new RandomNic())->address();
+
+        $this->useFastUuid();
+        $this->onlyTheExtensionCreates();
+
+        $uuid = $this->factory->create(localIdentifier: 1, node: new RandomNic(), clockSequence: 5);
+
+        $this->assertSame('85', substr($uuid->toString(), 19, 2));
+        $this->assertSame(1, hexdec($uuid->getNode()[1]) & 1);
+        $this->assertNotSame($address, $uuid->getNode());
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateWithANodeAndAClockSequenceIsMadeByThisLibrary(): void
+    {
+        ReplacedFunctions::returns('microtime', 1700000000.0);
+
+        $this->useFastUuid();
+
+        $factory = new UuidV2Factory(new StaticDce(501));
+
+        $first = $factory->create(DceDomain::Group, 1000, 1, 5);
+        $second = $factory->create(DceDomain::Group, 1000, 1, 5);
+
+        $this->assertSame('000003e8-833b-21ee-8501-010000000001', $first->toString());
+        $this->assertSame($first->toString(), $second->toString());
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateWithACallersOwnNicAndAClockSequenceIsMadeByThisLibrary(): void
+    {
+        ReplacedFunctions::returns('microtime', 1700000000.0);
+
+        $nic = $this->mockery(Nic::class);
+        $nic->expects('address')->twice()->andReturn('0242ac130003');
+
+        $this->useFastUuid();
+
+        $factory = new UuidV2Factory(new StaticDce(501));
+
+        $first = $factory->create(DceDomain::Org, 1000, $nic, 5);
+        $second = $factory->create(DceDomain::Org, 1000, $nic, 5);
+
+        $this->assertSame('000003e8-833b-21ee-8502-0242ac130003', $first->toString());
+        $this->assertSame($first->toString(), $second->toString());
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateWithTheNicOfTheFactoryAndAClockSequenceIsMadeByThisLibrary(): void
+    {
+        ReplacedFunctions::returns('microtime', 1700000000.0);
+
+        $this->useFastUuid();
+
+        $factory = new UuidV2Factory(new StaticDce(501), new StaticNic(1));
+
+        $first = $factory->create(DceDomain::Group, 1000, clockSequence: 5);
+        $second = $factory->create(DceDomain::Group, 1000, clockSequence: 5);
+
+        $this->assertSame('000003e8-833b-21ee-8501-010000000001', $first->toString());
+        $this->assertSame($first->toString(), $second->toString());
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateForADateTimeKeepsTheNodeOfTheProcess(): void
+    {
+        $dateTime = new DateTimeImmutable('2026-12-13 12:00:00.123456 UTC');
+        $node = bin2hex(Binary::getNodeBytes((new RandomNic())->address()));
+
+        $this->useFastUuid();
+
+        $factory = new UuidV2Factory(new StaticDce(501));
+
+        $first = $factory->create(DceDomain::Person, 1000, dateTime: $dateTime);
+        $second = $factory->create(DceDomain::Person, 1000, dateTime: $dateTime);
+
+        $this->assertSame($node, $first->getNode());
+        $this->assertSame($node, $second->getNode());
+        $this->assertSame('2026-12-13 11:54:49.791078', $first->getDateTime()->format('Y-m-d H:i:s.u'));
+        $this->assertSame(substr($first->toString(), 0, 18), substr($second->toString(), 0, 18));
+    }
+
+    /**
+     * @param int<0, 4294967295> $localIdentifier
+     */
+    #[RequiresPhpExtension('fast_uuid')]
+    #[TestWith([-1])]
+    #[TestWith([4294967296])]
+    public function testCreateRefusesALocalIdentifierOutOfRange(int $localIdentifier): void
+    {
+        $this->useFastUuid();
+        $this->onlyTheExtensionCreates();
+
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('The local identifier must be a positive 32-bit integer');
+
+        $this->factory->create(localIdentifier: $localIdentifier);
     }
 
     public function testCreateFromBytes(): void
