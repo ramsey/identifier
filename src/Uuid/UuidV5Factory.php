@@ -25,13 +25,18 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Uuid;
 
+use Closure;
+use FastUuid\Exception\UuidExceptionInterface;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\FastUuidExtension;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\Internal\Binary;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 use Ramsey\Identifier\UuidFactory as UuidFactoryInterface;
+use Random\RandomException;
 
+use function bin2hex;
 use function sha1;
 use function strlen;
 use function substr;
@@ -42,6 +47,11 @@ use function substr;
 final class UuidV5Factory implements UuidFactoryInterface
 {
     use StandardFactory;
+
+    /**
+     * @var (Closure(non-empty-string): UuidV5) | null
+     */
+    private static ?Closure $fromGeneratedString = null;
 
     /**
      * @param NamespaceId | Uuid | null $namespace The UUID namespace to use
@@ -65,6 +75,20 @@ final class UuidV5Factory implements UuidFactoryInterface
         $namespaceBytes = $namespace instanceof NamespaceId
             ? $namespace->value
             : Binary::getNetworkBytes($namespace);
+
+        if (FastUuidExtension::isUsable()) {
+            $fromGeneratedString = self::$fromGeneratedString ??= Closure::bind(
+                static fn (): Closure => UuidV5::generatedStringCreator(),
+                null,
+                UuidV5::class,
+            )();
+
+            try {
+                return $fromGeneratedString(uuid_v5(bin2hex($namespaceBytes), $name));
+            } catch (UuidExceptionInterface | RandomException) {
+                // This library's own code, below, creates the UUID.
+            }
+        }
 
         return UuidV5::fromRawBytes(substr(sha1($namespaceBytes . $name, true), 0, 16));
     }

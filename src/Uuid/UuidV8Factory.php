@@ -25,10 +25,14 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Uuid;
 
+use Closure;
+use FastUuid\Exception\UuidExceptionInterface;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
+use Ramsey\Identifier\Internal\FastUuidExtension;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 use Ramsey\Identifier\UuidFactory as UuidFactoryInterface;
+use Random\RandomException;
 
 use function strlen;
 
@@ -38,6 +42,11 @@ use function strlen;
 final class UuidV8Factory implements UuidFactoryInterface
 {
     use StandardFactory;
+
+    /**
+     * @var (Closure(non-empty-string): UuidV8) | null
+     */
+    private static ?Closure $fromGeneratedString = null;
 
     /**
      * Creates a new instance of an identifier
@@ -60,6 +69,20 @@ final class UuidV8Factory implements UuidFactoryInterface
     {
         if ($bytes === null || strlen($bytes) !== 16) {
             throw new InvalidArgument('To create a version 8 UUID, the bytes must be a 16-byte octet string');
+        }
+
+        if (FastUuidExtension::isUsable()) {
+            $fromGeneratedString = self::$fromGeneratedString ??= Closure::bind(
+                static fn (): Closure => UuidV8::generatedStringCreator(),
+                null,
+                UuidV8::class,
+            )();
+
+            try {
+                return $fromGeneratedString(uuid_v8($bytes));
+            } catch (UuidExceptionInterface | RandomException) {
+                // This library's own code, below, creates the UUID.
+            }
         }
 
         return UuidV8::fromRawBytes($bytes);

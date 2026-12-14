@@ -4,10 +4,19 @@ declare(strict_types=1);
 
 namespace Ramsey\Test\Identifier\Uuid;
 
+use FastUuid\Exception\UnsupportedOperationException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Uuid\UuidV8Factory;
+use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
+use Random\RandomException;
+use RuntimeException;
+
+use function serialize;
+use function str_repeat;
+use function unserialize;
 
 class UuidV8FactoryTest extends TestCase
 {
@@ -153,5 +162,115 @@ class UuidV8FactoryTest extends TestCase
             'too long' => ['hexadecimal' => '27433d43011d8a6a91611550863792c9a'],
             'not hexadecimal' => ['hexadecimal' => '27433d43011d8a6a91611550863792cg'],
         ];
+    }
+
+    public function testCreatePassesTheBytesToTheExtension(): void
+    {
+        $this->pretendFastUuid();
+
+        $calls = [];
+
+        ReplacedFunctions::replace(
+            'uuid_v8',
+            static function (string $bytes) use (&$calls): string {
+                $calls[] = $bytes;
+
+                return '00000000-0000-8000-8000-000000000000';
+            },
+        );
+
+        $this->factory->create("\x01\x00\x02\x00\x03\x00\x04\x00\x05\x00\x06\x00\x07\x00\x08\x00");
+
+        $this->assertSame(["\x01\x00\x02\x00\x03\x00\x04\x00\x05\x00\x06\x00\x07\x00\x08\x00"], $calls);
+    }
+
+    public function testCreateMakesTheUuidItselfWhenTheExtensionThrowsARandomException(): void
+    {
+        $bytes = "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10";
+        $expected = $this->factory->create($bytes);
+
+        $this->pretendFastUuid();
+
+        ReplacedFunctions::throws('uuid_v8', new RandomException('The extension failed'));
+
+        $this->assertTrue($expected->equals($this->factory->create($bytes)));
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateMakesTheUuidItselfWhenTheExtensionThrows(): void
+    {
+        $bytes = "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10";
+        $expected = $this->factory->create($bytes);
+
+        $this->pretendFastUuid();
+
+        ReplacedFunctions::throws('uuid_v8', new UnsupportedOperationException('The extension failed'));
+
+        $this->assertTrue($expected->equals($this->factory->create($bytes)));
+    }
+
+    #[DataProvider('createInvalidBytesProvider')]
+    public function testCreateChecksTheArgumentsBeforeTheExtension(?string $bytes): void
+    {
+        $this->pretendFastUuid();
+
+        ReplacedFunctions::throws('uuid_v8', new RuntimeException('The extension was reached'));
+
+        $this->expectException(InvalidArgument::class);
+        $this->expectExceptionMessage('To create a version 8 UUID, the bytes must be a 16-byte octet string');
+
+        $this->factory->create($bytes);
+    }
+
+    /**
+     * @return array<string, array{bytes: string | null}>
+     */
+    public static function createInvalidBytesProvider(): array
+    {
+        return [
+            'null' => ['bytes' => null],
+            '15 characters' => ['bytes' => str_repeat('a', 15)],
+            '17 characters' => ['bytes' => str_repeat('a', 17)],
+        ];
+    }
+
+    /**
+     * @return array<string, array{bytes: string}>
+     */
+    public static function createBytesProvider(): array
+    {
+        return [
+            'zeros' => ['bytes' => str_repeat("\x00", 16)],
+            'ones' => ['bytes' => str_repeat("\xff", 16)],
+            'mixed' => ['bytes' => "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10"],
+        ];
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('createBytesProvider')]
+    public function testCreateWithTheLoadedExtension(string $bytes): void
+    {
+        $expected = $this->factory->create($bytes);
+
+        $this->useFastUuid();
+
+        $uuid = $this->factory->create($bytes);
+
+        $this->assertTrue($expected->equals($uuid));
+        $this->assertSame($expected->toString(), $uuid->toString());
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testAUuidFromTheExtensionIsTheSameAfterSerialization(): void
+    {
+        $bytes = "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10";
+        $before = $this->factory->create($bytes);
+
+        $this->useFastUuid();
+
+        $uuid = $this->factory->create($bytes);
+
+        $this->assertTrue($uuid->equals(unserialize(serialize($uuid))));
+        $this->assertTrue($uuid->equals(unserialize(serialize($before))));
     }
 }

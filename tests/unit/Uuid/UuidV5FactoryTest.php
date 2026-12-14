@@ -4,16 +4,27 @@ declare(strict_types=1);
 
 namespace Ramsey\Test\Identifier\Uuid;
 
+use FastUuid\Exception\UnsupportedOperationException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Uuid;
 use Ramsey\Identifier\Uuid\MicrosoftGuid;
 use Ramsey\Identifier\Uuid\NamespaceId;
 use Ramsey\Identifier\Uuid\UntypedUuid;
+use Ramsey\Identifier\Uuid\UuidV4;
 use Ramsey\Identifier\Uuid\UuidV4Factory;
 use Ramsey\Identifier\Uuid\UuidV5Factory;
+use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
+use Random\RandomException;
+use RuntimeException;
+
+use function array_map;
+use function serialize;
+use function str_repeat;
+use function unserialize;
 
 class UuidV5FactoryTest extends TestCase
 {
@@ -191,5 +202,154 @@ class UuidV5FactoryTest extends TestCase
             'too long' => ['hexadecimal' => '27433d43011d5a6a91611550863792c9a'],
             'not hexadecimal' => ['hexadecimal' => '27433d43011d5a6a91611550863792cg'],
         ];
+    }
+
+    /**
+     * @return array<string, array{namespace: NamespaceId | Uuid, hexadecimal: string}>
+     */
+    public static function createNamespaceProvider(): array
+    {
+        return [
+            'namespace ID' => [
+                'namespace' => NamespaceId::Dns,
+                'hexadecimal' => '6ba7b8109dad11d180b400c04fd430c8',
+            ],
+            'version 4 UUID' => [
+                'namespace' => new UuidV4('27433d43-011d-4a6a-a161-1550863792c9'),
+                'hexadecimal' => '27433d43011d4a6aa1611550863792c9',
+            ],
+            'Microsoft GUID' => [
+                'namespace' => new MicrosoftGuid('6ba7b810-9dad-11d1-80b4-00c04fd430c8'),
+                'hexadecimal' => '6ba7b8109dad11d180b400c04fd430c8',
+            ],
+        ];
+    }
+
+    #[DataProvider('createNamespaceProvider')]
+    public function testCreatePassesTheNamespaceAsHexadecimalDigits(
+        NamespaceId | Uuid $namespace,
+        string $hexadecimal,
+    ): void {
+        $this->pretendFastUuid();
+
+        $calls = [];
+
+        ReplacedFunctions::replace(
+            'uuid_v5',
+            static function (string $ns, string $name) use (&$calls): string {
+                $calls[] = [$ns, $name];
+
+                return '8d1a184d-75e3-3c6b-bec1-9bdacd54f8fc';
+            },
+        );
+
+        foreach (['', 'example.com', "a\x00b"] as $name) {
+            $this->factory->create($namespace, $name);
+        }
+
+        $this->assertSame(
+            [[$hexadecimal, ''], [$hexadecimal, 'example.com'], [$hexadecimal, "a\x00b"]],
+            $calls,
+        );
+    }
+
+    public function testCreateMakesTheUuidItselfWhenTheExtensionThrowsARandomException(): void
+    {
+        $expected = $this->factory->create(NamespaceId::Dns, 'example.com');
+
+        $this->pretendFastUuid();
+
+        ReplacedFunctions::throws('uuid_v5', new RandomException('The extension failed'));
+
+        $this->assertTrue($expected->equals($this->factory->create(NamespaceId::Dns, 'example.com')));
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateMakesTheUuidItselfWhenTheExtensionThrows(): void
+    {
+        $expected = $this->factory->create(NamespaceId::Dns, 'example.com');
+
+        $this->pretendFastUuid();
+
+        ReplacedFunctions::throws('uuid_v5', new UnsupportedOperationException('The extension failed'));
+
+        $this->assertTrue($expected->equals($this->factory->create(NamespaceId::Dns, 'example.com')));
+    }
+
+    public function testCreateChecksTheArgumentsBeforeTheExtension(): void
+    {
+        $this->pretendFastUuid();
+
+        ReplacedFunctions::throws('uuid_v5', new RuntimeException('The extension was reached'));
+
+        try {
+            $this->factory->create(null, 'example.com');
+            $this->fail('A UUID was created without a namespace');
+        } catch (InvalidArgument $exception) {
+            $this->assertSame('When creating version 5 UUIDs, the namespace cannot be null', $exception->getMessage());
+        }
+
+        try {
+            $this->factory->create(NamespaceId::Dns);
+            $this->fail('A UUID was created without a name');
+        } catch (InvalidArgument $exception) {
+            $this->assertSame('When creating version 5 UUIDs, the name cannot be null', $exception->getMessage());
+        }
+    }
+
+    /**
+     * @return array<string, array{namespace: NamespaceId | Uuid}>
+     */
+    public static function createNamespaceOnlyProvider(): array
+    {
+        return array_map(
+            static fn (array $case): array => ['namespace' => $case['namespace']],
+            self::createNamespaceProvider(),
+        );
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('createNamespaceOnlyProvider')]
+    public function testCreateWithTheLoadedExtension(NamespaceId | Uuid $namespace): void
+    {
+        foreach (['', 'example.com', str_repeat("\x00\xff\x41\x80\x0a", 200)] as $name) {
+            $expected = $this->factory->create($namespace, $name);
+
+            $this->useFastUuid();
+
+            $uuid = $this->factory->create($namespace, $name);
+
+            $this->assertTrue($expected->equals($uuid));
+            $this->assertSame($expected->toString(), $uuid->toString());
+
+            $this->withoutFastUuid();
+        }
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testAUuidFromTheExtensionIsTheSameAfterSerialization(): void
+    {
+        $before = $this->factory->create(NamespaceId::Dns, 'example.com');
+
+        $this->useFastUuid();
+
+        $uuid = $this->factory->create(NamespaceId::Dns, 'example.com');
+
+        $this->assertTrue($uuid->equals(unserialize(serialize($uuid))));
+        $this->assertTrue($uuid->equals(unserialize(serialize($before))));
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testCreateForANameTheExtensionRefuses(): void
+    {
+        $name = str_repeat('a', 16 * 1024 * 1024 + 1);
+
+        $expected = $this->factory->create(NamespaceId::Dns, $name);
+
+        $this->useFastUuid();
+
+        $uuid = $this->factory->create(NamespaceId::Dns, $name);
+
+        $this->assertSame($expected->toString(), $uuid->toString());
     }
 }
