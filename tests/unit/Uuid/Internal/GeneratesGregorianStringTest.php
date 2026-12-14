@@ -609,7 +609,7 @@ class GeneratesGregorianStringTest extends TestCase
         $this->useFastUuid();
         $this->onlyTheExtensionCreates();
 
-        $uuid = $this->factoryFor($version, $nic)->create($node);
+        $uuid = $this->factoryFor($version, $nic)->create($node, 5);
 
         $this->assertSame($expected, $uuid->getNode());
     }
@@ -630,11 +630,11 @@ class GeneratesGregorianStringTest extends TestCase
 
     #[RequiresPhpExtension('fast_uuid')]
     #[DataProvider('versionProvider')]
-    public function testCreateGivesEachUuidItsOwnClockSequence(int $version): void
+    public function testCreateGivesEachUuidWithARandomNodeItsOwnClockSequence(int $version): void
     {
         $this->useFastUuid();
 
-        $factory = $this->factoryFor($version, new StaticNic(1));
+        $factory = $this->factoryFor($version);
         $clockSequences = [];
 
         for ($i = 0; $i < 20; $i++) {
@@ -642,6 +642,161 @@ class GeneratesGregorianStringTest extends TestCase
         }
 
         $this->assertGreaterThan(1, count($clockSequences));
+        $this->assertSame([], $this->randomIntCalls);
+        $this->assertSame(0, $this->getmypidCalls);
+    }
+
+    /**
+     * @param Nic | int<0, 281474976710655> | non-empty-string | null $node
+     */
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('nodeProvider')]
+    public function testCreateKeepsOneClockSequenceForANodeThatIsNotRandom(
+        int $version,
+        Nic | int | string | null $node,
+        ?Nic $nic,
+        string $expected,
+    ): void {
+        $this->useFastUuid();
+        $this->noClockAndNoRandomBytes();
+        $this->clockSequences(0x1234, 0x0abc);
+
+        $first = $this->factoryFor($version, $nic);
+        $second = $this->factoryFor($version === 1 ? 6 : 1, $nic);
+
+        foreach ([$first->create($node), $first->create($node), $second->create($node)] as $uuid) {
+            $this->assertSame('9234', substr($uuid->toString(), 19, 4));
+            $this->assertSame($expected, $uuid->getNode());
+        }
+
+        $this->assertSame([[0, 0x3fff]], $this->randomIntCalls);
+        $this->assertSame(0x1234, GregorianState::shared()->clockSequence);
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('versionProvider')]
+    public function testCreateDrawsAnotherClockSequenceWhenTheProcessChanges(int $version): void
+    {
+        $this->useFastUuid();
+        $this->noClockAndNoRandomBytes();
+        $this->processIds(100, 100, 200);
+        $this->clockSequences(0x1234, 0x0abc);
+
+        $factory = $this->factoryFor($version, new StaticNic(1));
+
+        $this->assertSame('9234', substr($factory->create()->toString(), 19, 4));
+        $this->assertSame('9234', substr($factory->create()->toString(), 19, 4));
+        $this->assertSame('8abc', substr($factory->create()->toString(), 19, 4));
+        $this->assertSame('8abc', substr($factory->create()->toString(), 19, 4));
+        $this->assertSame(4, $this->getmypidCalls);
+        $this->assertCount(2, $this->randomIntCalls);
+        $this->assertSame(200, GregorianState::shared()->processId);
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('versionProvider')]
+    public function testCreateKeepsTheClockSequenceWhenTheProcessIdentifierCannotBeRead(int $version): void
+    {
+        $this->useFastUuid();
+        $this->noClockAndNoRandomBytes();
+        $this->clockSequences(0x1234, 0x0abc);
+        ReplacedFunctions::replace('getmypid', static fn (): bool => false);
+
+        $factory = $this->factoryFor($version, new StaticNic(1));
+
+        $this->assertSame('9234', substr($factory->create()->toString(), 19, 4));
+        $this->assertSame('9234', substr($factory->create()->toString(), 19, 4));
+        $this->assertCount(1, $this->randomIntCalls);
+        $this->assertFalse(GregorianState::shared()->processId);
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('versionProvider')]
+    public function testCreateKeepsTheClockSequenceWhenGetmypidIsMissing(int $version): void
+    {
+        $this->useFastUuid();
+        $this->noClockAndNoRandomBytes();
+        $this->clockSequences(0x1234, 0x0abc);
+        ReplacedFunctions::remove('getmypid');
+
+        $factory = $this->factoryFor($version, new StaticNic(1));
+
+        ReplacedFunctions::replace('getmypid', static fn (): never => throw new LogicException('Unexpected call'));
+
+        $this->assertSame('9234', substr($factory->create()->toString(), 19, 4));
+        $this->assertSame('9234', substr($factory->create()->toString(), 19, 4));
+        $this->assertCount(1, $this->randomIntCalls);
+        $this->assertNull(GregorianState::shared()->processId);
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('versionProvider')]
+    public function testCreateThrowsWhenTheRandomSourceFailsAndKeepsNoClockSequence(int $version): void
+    {
+        $this->useFastUuid();
+        $this->noClockAndNoRandomBytes();
+
+        $calls = 0;
+
+        ReplacedFunctions::replace('random_int', static function () use (&$calls): never {
+            $calls++;
+
+            throw new RandomException('No random numbers');
+        });
+
+        $factory = $this->factoryFor($version, new StaticNic(1));
+
+        try {
+            $factory->create();
+            $this->fail('Expected RandomSourceFailure');
+        } catch (RandomSourceFailure $exception) {
+            $this->assertSame('Unable to get a random number from the system', $exception->getMessage());
+        }
+
+        $this->assertSame(1, $calls);
+        $this->assertNull(GregorianState::shared()->clockSequence);
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('versionProvider')]
+    public function testCreateRefusesANodeBeforeDrawingAClockSequence(int $version): void
+    {
+        $this->useFastUuid();
+        $this->noClockAndNoRandomBytes();
+        $this->clockSequences(0x1234);
+
+        try {
+            $this->factoryFor($version)->create('xyz');
+            $this->fail('Expected InvalidArgument');
+        } catch (InvalidArgument) {
+            $this->assertSame([], $this->randomIntCalls);
+            $this->assertNull(GregorianState::shared()->clockSequence);
+        }
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('versionProvider')]
+    public function testCreateWithADateTimeNeitherUsesNorChangesTheKeptClockSequence(int $version): void
+    {
+        $this->useFastUuid();
+        $this->clockSequences(0x1234, 0x0abc);
+
+        $factory = $this->factoryFor($version, new StaticNic(1));
+        $dateTime = new DateTimeImmutable('2023-11-14 22:13:20 UTC');
+
+        $factory->create(dateTime: $dateTime);
+
+        $this->assertNull(GregorianState::shared()->clockSequence);
+        $this->assertNull(GregorianState::shared()->processId);
+
+        $this->clockSequences(0x1234, 0x0abc);
+
+        $this->assertSame('9234', substr($factory->create()->toString(), 19, 4));
+
+        $factory->create(dateTime: $dateTime);
+
+        $this->assertSame(0x1234, GregorianState::shared()->clockSequence);
+        $this->assertSame('9234', substr($factory->create()->toString(), 19, 4));
     }
 
     #[RequiresPhpExtension('fast_uuid')]

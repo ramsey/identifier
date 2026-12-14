@@ -111,6 +111,19 @@ abstract class TestCase extends PHPUnitTestCase
     }
 
     /**
+     * Makes the functions that this library's own code calls for the time and
+     * for random bytes throw, and leaves random_int() alone, since this library
+     * draws the clock sequence it keeps for a node that is not random
+     */
+    protected function noClockAndNoRandomBytes(): void
+    {
+        $failure = new LogicException('This library made the UUID itself');
+
+        ReplacedFunctions::throws('microtime', $failure);
+        ReplacedFunctions::throws('random_bytes', $failure);
+    }
+
+    /**
      * Makes this library act as if the fast_uuid extension is loaded and has
      * the version
      *

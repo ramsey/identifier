@@ -44,7 +44,10 @@ use function strlen;
  * When the fast_uuid extension creates a UUID whose node is a RandomNic, which
  * is the default, this factory does not ask the RandomNic for its address, and
  * the extension draws a random node for that UUID. The extension also draws a
- * clock sequence for each UUID it creates without one.
+ * clock sequence for that UUID when the caller passes none. With any other
+ * node, the UUIDs that a process creates without a clock sequence or a
+ * date-time from the caller have the one clock sequence that this library
+ * keeps for the process.
  */
 final class UuidV6Factory implements TimeBasedUuidFactory
 {

@@ -49,9 +49,12 @@ use function sprintf;
  *
  * When the fast_uuid extension is loaded, it makes the UUID, except a version 6
  * UUID for a date-time from the caller. For the UUIDs it makes from the
- * system's time, the extension keeps one last timestamp of its own. It draws a
- * random clock sequence for each UUID made without one. The rest of this
- * description is of what this library does without the extension.
+ * system's time, the extension keeps one last timestamp of its own. For a UUID
+ * it makes with a RandomNic or for a date-time, and without a clock sequence
+ * from the caller, the extension draws a clock sequence. For any other UUID it
+ * makes without one from the caller, this library passes the clock sequence it
+ * keeps for the process, after it reads the identifier of the process. The rest
+ * of this description is of what this library does without the extension.
  *
  * Every class that uses this trait shares one timestamp and one clock sequence
  * in a process. A timestamp made from the system's time is always greater than
@@ -120,8 +123,9 @@ trait GeneratesGregorianString
      *     extension draws its own node when the node is a RandomNic, whether
      *     the caller passes it or it is the factory's NIC
      * @param int | null $clockSequence The clock sequence, of which the last 14
-     *     bits are used; or null for the one the factory draws, or that the
-     *     fast_uuid extension draws for each UUID
+     *     bits are used; or null for the one this library keeps for the
+     *     process, or for one drawn for this UUID when there is a date-time or
+     *     when the fast_uuid extension draws the node
      * @param bool $reordered True for the layout of version 6, which has the
      *     timestamp in order from its first bit to its last; false for the
      *     layout of version 1
@@ -198,11 +202,13 @@ trait GeneratesGregorianString
      * extension throws
      *
      * A node that is a RandomNic is left to the fast_uuid extension, which
-     * draws its own random node.
+     * draws its own random node. When the caller passes no clock sequence, the
+     * extension draws one for a RandomNic or a date-time; otherwise this method
+     * passes the one that this library keeps for the process.
      *
      * @param Nic | int<0, 281474976710655> | non-empty-string | null $node
      * @param int | null $clockSequence The clock sequence, of which the last 14
-     *     bits are used
+     *     bits are used; or null when the caller passes none
      *
      * @return non-empty-string | null
      *
@@ -224,6 +230,15 @@ trait GeneratesGregorianString
         } else {
             $this->keepNode($node instanceof Nic ? $node->address() : (new StaticNic($node))->address());
             $address = $this->lastNodeHexadecimal;
+
+            // Other UUIDs made with this node may come from other processes,
+            // so each process uses its own clock sequence. The draw is outside
+            // the try, since RandomSourceFailure is a RandomException and the
+            // catch would hide it.
+            if ($clockSequence === null && $dateTime === null) {
+                $this->forgetClockSequenceOfAnotherProcess();
+                $clockSequence = $this->gregorianState->clockSequence ??= $this->randomClockSequence();
+            }
         }
 
         // The extension refuses a clock sequence of more than 14 bits.
@@ -280,21 +295,11 @@ trait GeneratesGregorianString
         $lastRead = $state->lastReadIntervals;
 
         if (
-            $this->hasGetmypid
-            && (
-                $lastRead === null
-                || $intervals - $lastRead > self::PROCESS_TEST_INTERVALS
-                || $lastRead - $intervals > self::PROCESS_TEST_INTERVALS
-            )
+            $lastRead === null
+            || $intervals - $lastRead > self::PROCESS_TEST_INTERVALS
+            || $lastRead - $intervals > self::PROCESS_TEST_INTERVALS
         ) {
-            $processId = getmypid();
-
-            // Another process drew the clock sequence, which happens after a
-            // fork, so this one draws its own.
-            if ($processId !== $state->processId) {
-                $state->processId = $processId;
-                $state->clockSequence = null;
-            }
+            $this->forgetClockSequenceOfAnotherProcess();
         }
 
         $state->lastReadIntervals = $intervals;
@@ -308,6 +313,28 @@ trait GeneratesGregorianString
         }
 
         return $state->lastIntervals = $intervals;
+    }
+
+    /**
+     * Reads the identifier of the process, and forgets the clock sequence when
+     * another process drew it, which happens after a fork, so that this process
+     * draws its own
+     *
+     * Does nothing where getmypid() does not exist.
+     */
+    private function forgetClockSequenceOfAnotherProcess(): void
+    {
+        if (!$this->hasGetmypid) {
+            return;
+        }
+
+        $processId = getmypid();
+        $state = $this->gregorianState;
+
+        if ($processId !== $state->processId) {
+            $state->processId = $processId;
+            $state->clockSequence = null;
+        }
     }
 
     /**

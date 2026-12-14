@@ -367,7 +367,7 @@ class UuidV6FactoryTest extends TestCase
         $factory = new UuidV6Factory();
 
         $this->useFastUuid();
-        $this->onlyTheExtensionCreates();
+        $this->noClockAndNoRandomBytes();
 
         $string = $factory->create($node, $clockSequence)->toString();
 

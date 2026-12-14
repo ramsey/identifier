@@ -32,7 +32,9 @@ namespace Ramsey\Identifier\Uuid\Internal;
  * Every such factory of a process uses the one object that shared() returns,
  * so the timestamps of all of them increase together. A UUID that the
  * fast_uuid extension makes from the system's time uses the extension's own
- * last timestamp and not this object's.
+ * last timestamp and not this object's. It uses this object's clock sequence
+ * only when the node is not a RandomNic and the caller passes no clock
+ * sequence.
  *
  * @internal Not intended for use outside ramsey/identifier; may change without
  *     notice.
