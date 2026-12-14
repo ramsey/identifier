@@ -30,7 +30,6 @@ use DateTimeInterface;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
-use Random\RandomException;
 
 use function floor;
 use function intdiv;
@@ -433,10 +432,6 @@ trait GeneratesMonotonicSequence
      */
     private function randomBytes(int $length): string
     {
-        try {
-            return random_bytes($length);
-        } catch (RandomException $exception) {
-            throw new RandomSourceFailure('Unable to get random bytes from the system', previous: $exception);
-        }
+        return RandomBytes::generate($length);
     }
 }

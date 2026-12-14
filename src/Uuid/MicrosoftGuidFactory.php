@@ -31,11 +31,11 @@ use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Internal\Integer128;
 use Ramsey\Identifier\Internal\IntegerString;
+use Ramsey\Identifier\Internal\RandomBytes;
 use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Uuid\Internal\Binary;
 use Ramsey\Identifier\Uuid\Internal\StandardFactory;
 use Ramsey\Identifier\UuidFactory as UuidFactoryInterface;
-use Random\RandomException;
 
 use function is_string;
 use function sprintf;
@@ -60,11 +60,7 @@ final readonly class MicrosoftGuidFactory implements UuidFactoryInterface
     #[Override]
     public function create(): MicrosoftGuid
     {
-        try {
-            $bytes = random_bytes(16);
-        } catch (RandomException $exception) {
-            throw new RandomSourceFailure('Unable to get random bytes from the system', previous: $exception);
-        }
+        $bytes = RandomBytes::generate(16);
 
         // The first three fields are in little-endian byte order, so the
         // version is in the eighth byte.

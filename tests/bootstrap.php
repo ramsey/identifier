@@ -12,7 +12,6 @@ require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/functions/Internal.php';
 require __DIR__ . '/functions/Service/Dce.php';
 require __DIR__ . '/functions/Service/Nic.php';
-require __DIR__ . '/functions/Snowflake.php';
 require __DIR__ . '/functions/Snowflake/Internal.php';
 require __DIR__ . '/functions/Uuid.php';
 require __DIR__ . '/functions/Uuid/Internal.php';

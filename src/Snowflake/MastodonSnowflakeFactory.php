@@ -30,11 +30,11 @@ use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\RandomSourceFailure;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
+use Ramsey\Identifier\Internal\RandomBytes;
 use Ramsey\Identifier\Snowflake\Internal\StandardFactory;
 use Ramsey\Identifier\Snowflake\Internal\SystemTime;
 use Ramsey\Identifier\Snowflake\Internal\Time;
 use Ramsey\Identifier\SnowflakeFactory;
-use Random\RandomException;
 
 use function bin2hex;
 use function md5;
@@ -182,11 +182,7 @@ final class MastodonSnowflakeFactory implements SnowflakeFactory
         // value.
         $bits = $milliseconds << self::TIMESTAMP_BIT_SHIFTS;
 
-        try {
-            $salt = random_bytes(16);
-        } catch (RandomException $exception) {
-            throw new RandomSourceFailure('Unable to get random bytes from the system', previous: $exception);
-        }
+        $salt = RandomBytes::generate(16);
 
         // Create a hash of the table name, random string (salt), and timestamp.
         $hash = md5($this->tableName . bin2hex($salt) . sprintf('%u', $bits), true);
