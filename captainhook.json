@@ -46,11 +46,11 @@
                 ]
             },
             {
-                "action": "./vendor/bin/phpcs -- {$STAGED_FILES|of-type:php}",
+                "action": "./vendor/bin/phpcs -- {$STAGED_FILES|of-type:php|in-dir:src/} {$STAGED_FILES|of-type:php|in-dir:tests/}",
                 "conditions": [
                     {
-                        "exec": "\\CaptainHook\\App\\Hook\\Condition\\FileStaged\\OfType",
-                        "args": ["php"]
+                        "exec": "\\CaptainHook\\App\\Hook\\Condition\\FileStaged\\ThatIs",
+                        "args": [{"ofType": "php", "inDirectory": ["src/", "tests/"]}]
                     }
                 ]
             }
