@@ -22,8 +22,10 @@ use Random\RandomException;
 use RuntimeException;
 
 use function array_map;
+use function hex2bin;
 use function serialize;
 use function str_repeat;
+use function str_replace;
 use function unserialize;
 
 class UuidV3FactoryTest extends TestCase
@@ -231,6 +233,12 @@ class UuidV3FactoryTest extends TestCase
         string $hexadecimal,
     ): void {
         $this->pretendFastUuid();
+
+        // A namespace made from a string converts it with the extension.
+        ReplacedFunctions::replace(
+            'uuid_to_bin',
+            static fn (string $uuid): string => (string) hex2bin(str_replace('-', '', $uuid)),
+        );
 
         $calls = [];
 

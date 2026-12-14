@@ -27,11 +27,15 @@ namespace Ramsey\Identifier\Uuid\Internal;
 
 use DateTimeImmutable;
 use DateTimeInterface;
+use FastUuid\Exception\UuidExceptionInterface;
+use FastUuid\Uuid as FastUuid;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
+use Ramsey\Identifier\Internal\FastUuidExtension;
 use Ramsey\Identifier\Internal\UnixTime;
 use Ramsey\Identifier\TimeBasedUuid;
+use Ramsey\Identifier\Uuid\MicrosoftGuid;
 use Ramsey\Identifier\Uuid\Version;
 
 use function floor;
@@ -111,13 +115,23 @@ final class Time
             throw new InvalidArgument('The UUID must have 16 bytes to have a timestamp');
         }
 
+        $version = $uuid->getVersion();
+
+        if (!$uuid instanceof MicrosoftGuid && FastUuidExtension::isUsable()) {
+            try {
+                return FastUuid::fromBytes($bytes)->getDateTime();
+            } catch (UuidExceptionInterface) {
+                // This library's own code, below, reads the timestamp.
+            }
+        }
+
         // The first eight bytes hold every bit of the timestamp of each
         // time-based version.
         /** @var array{1: int} $parts */
         $parts = unpack('J', $bytes);
         $field = $parts[1];
 
-        switch ($uuid->getVersion()) {
+        switch ($version) {
             case Version::UnixTime:
                 // The timestamp is the first 48 bits, in milliseconds.
                 $milliseconds = $field >> 16 & 0xffffffffffff;

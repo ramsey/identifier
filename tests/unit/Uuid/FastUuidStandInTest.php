@@ -8,7 +8,10 @@ use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Ramsey\Identifier\Service\Dce\StaticDce;
 use Ramsey\Identifier\Uuid\DceDomain;
+use Ramsey\Identifier\Uuid\MicrosoftGuid;
+use Ramsey\Identifier\Uuid\UuidV1;
 use Ramsey\Identifier\Uuid\UuidV1Factory;
+use Ramsey\Identifier\Uuid\UuidV2;
 use Ramsey\Identifier\Uuid\UuidV2Factory;
 use Ramsey\Identifier\Uuid\UuidV6Factory;
 use Ramsey\Test\Identifier\ReplacedFunctions;
@@ -73,5 +76,27 @@ class FastUuidStandInTest extends TestCase
         $uuid = (new UuidV2Factory(new StaticDce(501)))->create(DceDomain::Group, 1000, 1);
 
         $this->assertSame('000003e8-833b-21ee-8501-010000000001', $uuid->toString());
+    }
+
+    public function testConversionsAreMadeByThisLibraryWhenTheExtensionThrows(): void
+    {
+        $bytes = "\x04\xaf\xc0\x00\x83\x3b\x11\xee\x80\x05\x01\x00\x00\x00\x00\x01";
+        $string = '04afc000-833b-11ee-8005-010000000001';
+
+        $this->assertSame($bytes, (new UuidV1($string))->toBytes());
+        $this->assertSame($string, (new UuidV1($bytes))->toString());
+        $this->assertTrue((new UuidV1($bytes))->equals($string));
+        $this->assertSame(0, (new UuidV1($bytes))->compareTo($string));
+    }
+
+    public function testDateTimesAreReadByThisLibraryWhenTheExtensionThrows(): void
+    {
+        $version1 = new UuidV1("\x04\xaf\xc0\x00\x83\x3b\x11\xee\x80\x05\x01\x00\x00\x00\x00\x01");
+        $version2 = new UuidV2("\x00\x00\x03\xe8\x83\x3b\x21\xee\x85\x01\x01\x00\x00\x00\x00\x01");
+        $guid = new MicrosoftGuid('04afc000-833b-11ee-8005-010000000001');
+
+        $this->assertSame('2023-11-14 22:13:20.000000 +00:00', $version1->getDateTime()->format('Y-m-d H:i:s.u P'));
+        $this->assertSame('2023-11-14 22:13:12.137318 +00:00', $version2->getDateTime()->format('Y-m-d H:i:s.u P'));
+        $this->assertSame('2023-11-14 22:13:20.000000 +00:00', $guid->getDateTime()->format('Y-m-d H:i:s.u P'));
     }
 }

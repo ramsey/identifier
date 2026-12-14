@@ -329,6 +329,11 @@ class MicrosoftGuidTest extends TestCase
         unserialize($serialized);
     }
 
+    protected static function hasOwnConversions(): bool
+    {
+        return true;
+    }
+
     /**
      * @return array<string, Uuid\MicrosoftGuid>
      */

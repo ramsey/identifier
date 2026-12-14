@@ -6,18 +6,29 @@ namespace Ramsey\Test\Identifier\Uuid\Internal;
 
 use DateTimeImmutable;
 use DateTimeInterface;
+use FastUuid\Exception\UnsupportedOperationException;
+use FastUuid\Uuid as FastUuid;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Identifier\Exception\BadMethodCall;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\TimeSourceFailure;
 use Ramsey\Identifier\TimeBasedUuid;
 use Ramsey\Identifier\Uuid\Internal\Time;
+use Ramsey\Identifier\Uuid\MicrosoftGuid;
 use Ramsey\Identifier\Uuid\UuidFactory;
+use Ramsey\Identifier\Uuid\UuidV1;
+use Ramsey\Identifier\Uuid\UuidV2;
+use Ramsey\Identifier\Uuid\UuidV6;
+use Ramsey\Identifier\Uuid\UuidV7;
 use Ramsey\Identifier\Uuid\Version;
 use Ramsey\Test\Identifier\TestCase;
 
 use function bin2hex;
+use function class_alias;
+use function extension_loaded;
 use function hex2bin;
 use function sprintf;
 use function str_repeat;
@@ -29,6 +40,12 @@ use const NAN;
 
 class TimeTest extends TestCase
 {
+    private const string GUID_STRING = '04afc000-833b-11ee-8005-010000000001';
+    private const string GUID_NETWORK_BYTES = "\x04\xaf\xc0\x00\x83\x3b\x11\xee\x80\x05\x01\x00\x00\x00\x00\x01";
+    private const string MICROSOFT_GUID_STRING = '04afc000-833b-11ee-c005-010000000001';
+    private const string MICROSOFT_GUID_NETWORK_BYTES
+        = "\x04\xaf\xc0\x00\x83\x3b\x11\xee\xc0\x05\x01\x00\x00\x00\x00\x01";
+
     #[DataProvider('timeBytesForGregorianEpochProvider')]
     public function testGetTimeBytesForGregorianEpoch(DateTimeInterface $dateTime, string $expectedBytes): void
     {
@@ -366,5 +383,197 @@ class TimeTest extends TestCase
         );
 
         Time::getIntervalsForSeconds($seconds);
+    }
+
+    /**
+     * @param class-string<UuidV1 | UuidV2 | UuidV6 | UuidV7> $class
+     * @param non-empty-string $uuid
+     */
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('dateTimesOfTheExtensionProvider')]
+    public function testGetDateTimeWithTheLoadedExtension(string $class, string $uuid, string $expected): void
+    {
+        $expectedDescription = [DateTimeImmutable::class, '+00:00', $expected];
+
+        $this->assertSame($expectedDescription, $this->describe((new $class($uuid))->getDateTime()));
+
+        $this->useFastUuid();
+
+        $this->assertSame($expectedDescription, $this->describe((new $class($uuid))->getDateTime()));
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    public function testGetDateTimeOfAGuidWithTheLoadedExtension(): void
+    {
+        // The extension gives the same date-time as this library for a GUID of
+        // the RFC 9562 variant, and it refuses a GUID of the Microsoft variant.
+        // No value makes its date-time differ, so the tests with a replaced
+        // FastUuid\Uuid show that these are not sent to it.
+        $expected = [DateTimeImmutable::class, '+00:00', '2023-11-14 22:13:20.000000 +00:00'];
+
+        $this->assertSame([$expected, $expected], $this->describeGuids());
+        $this->assertSame($expected, $this->describe(FastUuid::fromBytes(self::GUID_NETWORK_BYTES)->getDateTime()));
+
+        $refused = false;
+
+        try {
+            FastUuid::fromBytes(self::MICROSOFT_GUID_NETWORK_BYTES)->getDateTime();
+        } catch (UnsupportedOperationException) {
+            $refused = true;
+        }
+
+        $this->assertTrue($refused, 'The extension read a timestamp of a UUID of the Microsoft variant');
+
+        $this->useFastUuid();
+
+        $this->assertSame([$expected, $expected], $this->describeGuids());
+    }
+
+    #[RunInSeparateProcess]
+    public function testGetDateTimeAsksTheExtensionForVersions1And2And6And7(): void
+    {
+        $this->replaceFastUuid();
+
+        foreach (self::dateTimesOfTheExtensionProvider() as $name => [$class, $string]) {
+            /** @var non-empty-string $bytes */
+            $bytes = (string) hex2bin(str_replace('-', '', $string));
+
+            FastUuidDouble::$received = [];
+
+            $dateTime = (new $class($bytes))->getDateTime();
+
+            $this->assertSame(FastUuidDouble::DATE_TIME, $dateTime->format('Y-m-d H:i:s.u P'), $name);
+            $this->assertSame([$bytes], FastUuidDouble::$received, $name);
+        }
+    }
+
+    #[RunInSeparateProcess]
+    public function testGetDateTimeDoesNotAskTheExtensionForAGuid(): void
+    {
+        $this->replaceFastUuid();
+
+        $expected = [DateTimeImmutable::class, '+00:00', '2023-11-14 22:13:20.000000 +00:00'];
+
+        $this->assertSame([$expected, $expected], $this->describeGuids());
+        $this->assertSame([], FastUuidDouble::$received);
+    }
+
+    /**
+     * @return array<string, array{class-string<UuidV1 | UuidV2 | UuidV6 | UuidV7>, non-empty-string, string}>
+     */
+    public static function dateTimesOfTheExtensionProvider(): array
+    {
+        return [
+            'version 1 at the first timestamp' => [
+                UuidV1::class,
+                '00000000-0000-1000-8000-010000000000',
+                '1582-10-15 00:00:00.000000 +00:00',
+            ],
+            'version 1 at the last timestamp' => [
+                UuidV1::class,
+                'ffffffff-ffff-1fff-8000-010000000000',
+                '5236-03-31 21:21:00.684698 +00:00',
+            ],
+            'version 1 at 2026-12-13 12:00:00.123456' => [
+                UuidV1::class,
+                'b8f8f680-f6ec-11f1-8005-010000000001',
+                '2026-12-13 12:00:00.123456 +00:00',
+            ],
+            'version 1 with a last digit of 5' => [
+                UuidV1::class,
+                '00000005-0000-1000-8000-010000000000',
+                '1582-10-15 00:00:00.000001 +00:00',
+            ],
+            'version 2 at the first timestamp' => [
+                UuidV2::class,
+                '00000000-0000-2000-8000-010000000000',
+                '1582-10-15 00:00:00.000000 +00:00',
+            ],
+            'version 2 at the last timestamp' => [
+                UuidV2::class,
+                '00000000-ffff-2fff-8000-010000000000',
+                '5236-03-31 21:13:51.187968 +00:00',
+            ],
+            'version 2 at 2023-11-14 22:13:12.137318' => [
+                UuidV2::class,
+                '000003e8-833b-21ee-8501-010000000001',
+                '2023-11-14 22:13:12.137318 +00:00',
+            ],
+            'version 2 with the largest local identifier' => [
+                UuidV2::class,
+                'ffffffff-833b-21ee-8501-010000000001',
+                '2023-11-14 22:13:12.137318 +00:00',
+            ],
+            'version 6 at the first timestamp' => [
+                UuidV6::class,
+                '00000000-0000-6000-8000-010000000000',
+                '1582-10-15 00:00:00.000000 +00:00',
+            ],
+            'version 6 at the last timestamp' => [
+                UuidV6::class,
+                'ffffffff-ffff-6fff-8000-010000000000',
+                '5236-03-31 21:21:00.684698 +00:00',
+            ],
+            'version 6 at 2026-12-13 12:00:00.123456' => [
+                UuidV6::class,
+                '1f1f6ecb-8f8f-6680-8005-010000000001',
+                '2026-12-13 12:00:00.123456 +00:00',
+            ],
+            'version 6 with a last digit of 5' => [
+                UuidV6::class,
+                '00000000-0000-6005-8000-010000000000',
+                '1582-10-15 00:00:00.000001 +00:00',
+            ],
+            'version 7 at the first timestamp' => [
+                UuidV7::class,
+                '00000000-0000-7000-8000-000000000000',
+                '1970-01-01 00:00:00.000000 +00:00',
+            ],
+            'version 7 at the last timestamp' => [
+                UuidV7::class,
+                'ffffffff-ffff-7fff-8000-000000000000',
+                '10889-08-02 05:31:50.655000 +00:00',
+            ],
+            'version 7 at 2026-12-13 12:00:00.123' => [
+                UuidV7::class,
+                '01a26f46-2e7b-7000-8000-000000000000',
+                '2026-12-13 12:00:00.123000 +00:00',
+            ],
+        ];
+    }
+
+    /**
+     * Puts FastUuidDouble in the place of FastUuid\Uuid, in a test that runs
+     * in its own process on a PHP without the extension, and makes this
+     * library act as if the extension is loaded
+     */
+    private function replaceFastUuid(): void
+    {
+        if (extension_loaded('fast_uuid')) {
+            $this->markTestSkipped('FastUuid\Uuid cannot be replaced where the extension is loaded');
+        }
+
+        class_alias(FastUuidDouble::class, FastUuid::class);
+
+        $this->pretendFastUuid();
+    }
+
+    /**
+     * @return array{class-string, string, string}
+     */
+    private function describe(DateTimeInterface $dateTime): array
+    {
+        return [$dateTime::class, $dateTime->getTimezone()->getName(), $dateTime->format('Y-m-d H:i:s.u P')];
+    }
+
+    /**
+     * @return list<array{class-string, string, string}>
+     */
+    private function describeGuids(): array
+    {
+        return [
+            $this->describe((new MicrosoftGuid(self::GUID_STRING))->getDateTime()),
+            $this->describe((new MicrosoftGuid(self::MICROSOFT_GUID_STRING))->getDateTime()),
+        ];
     }
 }

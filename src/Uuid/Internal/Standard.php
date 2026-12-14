@@ -25,11 +25,13 @@ declare(strict_types=1);
 
 namespace Ramsey\Identifier\Uuid\Internal;
 
+use FastUuid\Exception\UuidExceptionInterface;
 use Identifier\Identifier;
 use Override;
 use Ramsey\Identifier\Exception\InvalidArgument;
 use Ramsey\Identifier\Exception\NotComparable;
 use Ramsey\Identifier\Internal\ComparesBySortKey;
+use Ramsey\Identifier\Internal\FastUuidExtension;
 use Ramsey\Identifier\Internal\Integer128;
 use Ramsey\Identifier\Internal\ReadableValue;
 use Ramsey\Identifier\Uuid;
@@ -208,6 +210,14 @@ trait Standard
             return $this->bytes;
         }
 
+        if (strlen($this->uuid) === 36 && FastUuidExtension::isUsable()) {
+            try {
+                return $this->bytes = uuid_to_bin($this->uuid);
+            } catch (UuidExceptionInterface) {
+                // This library's own code, below, converts the string.
+            }
+        }
+
         /** @var non-empty-string $bytes */
         $bytes = match (strlen($this->uuid)) {
             16 => $this->uuid,
@@ -255,6 +265,14 @@ trait Standard
     {
         if ($this->string !== null) {
             return $this->string;
+        }
+
+        if (strlen($this->uuid) === 16 && FastUuidExtension::isUsable()) {
+            try {
+                return $this->string = uuid_from_bin($this->uuid);
+            } catch (UuidExceptionInterface) {
+                // This library's own code, below, converts the bytes.
+            }
         }
 
         // The string is made from the hexadecimal characters, which are not
@@ -327,6 +345,14 @@ trait Standard
     {
         if (preg_match(Pattern::STRING, $value) !== 1) {
             return null;
+        }
+
+        if (FastUuidExtension::isUsable()) {
+            try {
+                return uuid_to_bin($value);
+            } catch (UuidExceptionInterface) {
+                // This library's own code, below, converts the string.
+            }
         }
 
         /** @var non-empty-string */
