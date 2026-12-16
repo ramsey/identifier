@@ -19,6 +19,7 @@ use Ramsey\Identifier\Uuid\Internal\GregorianState;
 use ReflectionClass;
 
 use function extension_loaded;
+use function in_array;
 use function restore_error_handler;
 use function set_error_handler;
 
@@ -30,9 +31,19 @@ abstract class TestCase extends PHPUnitTestCase
     use MockeryPHPUnitIntegration;
 
     /**
+     * The extensions that may fork the process, which the tests make look as
+     * if they are not loaded
+     */
+    private const array FORKING_EXTENSIONS = ['openswoole', 'swoole'];
+
+    /**
      * Makes this library act as if the fast_uuid extension is not loaded, so
      * that each test runs the code of this library unless it asks for the
      * extension
+     *
+     * Swoole and OpenSwoole also look as if they are not loaded, so that
+     * whether the process may fork does not depend on the PHP that runs the
+     * tests.
      */
     #[Before]
     protected function withoutFastUuid(): void
@@ -41,7 +52,9 @@ abstract class TestCase extends PHPUnitTestCase
 
         ReplacedFunctions::replace(
             'extension_loaded',
-            static fn (string $extension): bool => $extension !== 'fast_uuid' && extension_loaded($extension),
+            static fn (string $extension): bool => $extension !== 'fast_uuid'
+                && !in_array($extension, self::FORKING_EXTENSIONS, true)
+                && extension_loaded($extension),
         );
     }
 
@@ -92,7 +105,8 @@ abstract class TestCase extends PHPUnitTestCase
 
         ReplacedFunctions::replace(
             'extension_loaded',
-            static fn (string $extension): bool => extension_loaded($extension),
+            static fn (string $extension): bool => !in_array($extension, self::FORKING_EXTENSIONS, true)
+                && extension_loaded($extension),
         );
     }
 

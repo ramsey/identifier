@@ -40,7 +40,12 @@ use Ramsey\Identifier\Service\Nic\StaticNic;
 use Random\RandomException;
 
 use function bin2hex;
+use function in_array;
 use function sprintf;
+use function strcasecmp;
+use function strtolower;
+
+use const PHP_SAPI;
 
 /**
  * Generates the standard string representation of a version 1 or version 6
@@ -92,7 +97,13 @@ trait GeneratesGregorianString
     private const int PROCESS_TEST_INTERVALS = 100;
 
     private readonly GregorianState $gregorianState;
-    private readonly bool $hasGetmypid;
+
+    /**
+     * True when getmypid() exists and this process may fork, so that a fork
+     * can be noticed by reading the identifier of the process
+     */
+    private readonly bool $readsProcessId;
+
     private readonly bool $hasMicrotime;
 
     /**
@@ -110,7 +121,7 @@ trait GeneratesGregorianString
     public function __construct(private readonly Nic $nic = new RandomNic())
     {
         $this->gregorianState = GregorianState::shared();
-        $this->hasGetmypid = function_exists('getmypid');
+        $this->readsProcessId = function_exists('getmypid') && self::mayFork();
         $this->hasMicrotime = function_exists('microtime');
     }
 
@@ -324,11 +335,11 @@ trait GeneratesGregorianString
      * another process drew it, which happens after a fork, so that this process
      * draws its own
      *
-     * Does nothing where getmypid() does not exist.
+     * Does nothing where getmypid() does not exist or this process cannot fork.
      */
     private function forgetClockSequenceOfAnotherProcess(): void
     {
-        if (!$this->hasGetmypid) {
+        if (!$this->readsProcessId) {
             return;
         }
 
@@ -339,6 +350,43 @@ trait GeneratesGregorianString
             $state->processId = $processId;
             $state->clockSequence = null;
         }
+    }
+
+    /**
+     * Returns true when this process may fork while a script runs: through
+     * pcntl, through FFI, or under Swoole or OpenSwoole
+     */
+    private static function mayFork(): bool
+    {
+        return function_exists('pcntl_fork')
+            || function_exists('pcntl_rfork')
+            || function_exists('pcntl_forkx')
+            || extension_loaded('swoole')
+            || extension_loaded('openswoole')
+            || self::mayUseFfi();
+    }
+
+    /**
+     * Returns true when a script may call C functions through FFI, which can
+     * fork the process
+     *
+     * PHP reads ffi.enable as "preload" or as a boolean. With "preload", FFI
+     * works on the command line and in preloaded code. The setting does not
+     * exist when FFI is not loaded.
+     */
+    private static function mayUseFfi(): bool
+    {
+        $enable = ini_get('ffi.enable');
+
+        if ($enable === false) {
+            return false;
+        }
+
+        if (strcasecmp($enable, 'preload') === 0) {
+            return PHP_SAPI === 'cli' || (string) ini_get('opcache.preload') !== '';
+        }
+
+        return in_array(strtolower($enable), ['on', 'true', 'yes'], true) || (int) $enable !== 0;
     }
 
     /**

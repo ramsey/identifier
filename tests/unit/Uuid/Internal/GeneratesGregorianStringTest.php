@@ -23,9 +23,11 @@ use Ramsey\Test\Identifier\ReplacedFunctions;
 use Ramsey\Test\Identifier\TestCase;
 use Random\RandomException;
 
+use function array_key_exists;
 use function array_shift;
 use function count;
 use function hexdec;
+use function ini_get;
 use function substr;
 
 use const INF;
@@ -54,6 +56,7 @@ class GeneratesGregorianStringTest extends TestCase
     {
         $this->getmypidCalls = 0;
         $this->randomIntCalls = [];
+        $this->processMayFork();
         $this->processIds(100);
         $this->clockSequences(0x1234);
         $this->v1 = new UuidV1Factory(new StaticNic(self::NODE));
@@ -322,6 +325,85 @@ class GeneratesGregorianStringTest extends TestCase
         $this->assertSame('04afc000-833b-11ee-9234-3d1239b4f540', $factory->create()->toString());
         $this->assertSame('05485680-833b-11ee-9234-3d1239b4f540', $factory->create()->toString());
         $this->assertNull(GregorianState::shared()->processId);
+    }
+
+    public function testProcessIdentifierIsNotReadWhenTheProcessCannotFork(): void
+    {
+        $this->times(1700000000.0, 1700000001.0);
+        $this->processCannotFork();
+
+        $factory = new UuidV1Factory(new StaticNic(self::NODE));
+
+        // The factory was made when the process could not fork, so it does not
+        // read the identifier of the process.
+        $this->processMayFork();
+
+        $this->assertSame('04afc000-833b-11ee-9234-3d1239b4f540', $factory->create()->toString());
+        $this->assertSame('05485680-833b-11ee-9234-3d1239b4f540', $factory->create()->toString());
+        $this->assertSame(0, $this->getmypidCalls);
+        $this->assertNull(GregorianState::shared()->processId);
+    }
+
+    #[TestWith(['pcntl_fork'])]
+    #[TestWith(['pcntl_rfork'])]
+    #[TestWith(['pcntl_forkx'])]
+    public function testProcessIdentifierIsReadWhenAFunctionMayFork(string $function): void
+    {
+        $this->times(1700000000.0);
+        $this->processCannotFork();
+        ReplacedFunctions::replace($function, static fn (): never => throw new LogicException('Unexpected call'));
+
+        (new UuidV1Factory(new StaticNic(self::NODE)))->create();
+
+        $this->assertSame(1, $this->getmypidCalls);
+    }
+
+    #[TestWith(['swoole'])]
+    #[TestWith(['openswoole'])]
+    public function testProcessIdentifierIsReadWhenAnExtensionMayFork(string $extension): void
+    {
+        $this->times(1700000000.0);
+        $this->processCannotFork();
+        ReplacedFunctions::replace('extension_loaded', static fn (string $name): bool => $name === $extension);
+
+        (new UuidV1Factory(new StaticNic(self::NODE)))->create();
+
+        $this->assertSame(1, $this->getmypidCalls);
+    }
+
+    /**
+     * The tests run on the command line, where the "preload" setting lets any
+     * script use FFI
+     *
+     * @return array<string, array{enable: string, calls: int}>
+     */
+    public static function ffiProvider(): array
+    {
+        return [
+            'enabled as 1' => ['enable' => '1', 'calls' => 1],
+            'enabled as 2' => ['enable' => '2', 'calls' => 1],
+            'enabled as On' => ['enable' => 'On', 'calls' => 1],
+            'enabled as TRUE' => ['enable' => 'TRUE', 'calls' => 1],
+            'enabled as yes' => ['enable' => 'yes', 'calls' => 1],
+            'enabled for preloading' => ['enable' => 'preload', 'calls' => 1],
+            'enabled for preloading, in capitals' => ['enable' => 'PRELOAD', 'calls' => 1],
+            'disabled as an empty string' => ['enable' => '', 'calls' => 0],
+            'disabled as 0' => ['enable' => '0', 'calls' => 0],
+            'disabled as off' => ['enable' => 'off', 'calls' => 0],
+            'disabled as false' => ['enable' => 'false', 'calls' => 0],
+        ];
+    }
+
+    #[DataProvider('ffiProvider')]
+    public function testProcessIdentifierIsReadWhenAScriptMayForkThroughFfi(string $enable, int $calls): void
+    {
+        $this->times(1700000000.0);
+        $this->processCannotFork();
+        $this->iniValues(['ffi.enable' => $enable, 'opcache.preload' => '']);
+
+        (new UuidV1Factory(new StaticNic(self::NODE)))->create();
+
+        $this->assertSame($calls, $this->getmypidCalls);
     }
 
     #[TestWith([-12219292800.0, '00000000-0000-1000'])]
@@ -731,6 +813,24 @@ class GeneratesGregorianStringTest extends TestCase
 
     #[RequiresPhpExtension('fast_uuid')]
     #[DataProvider('versionProvider')]
+    public function testCreateDoesNotReadTheProcessIdentifierWhenTheProcessCannotFork(int $version): void
+    {
+        $this->useFastUuid();
+        $this->noClockAndNoRandomBytes();
+        $this->processCannotFork();
+        $this->clockSequences(0x1234, 0x0abc);
+
+        $factory = $this->factoryFor($version, new StaticNic(1));
+
+        $this->assertSame('9234', substr($factory->create()->toString(), 19, 4));
+        $this->assertSame('9234', substr($factory->create()->toString(), 19, 4));
+        $this->assertSame(0, $this->getmypidCalls);
+        $this->assertCount(1, $this->randomIntCalls);
+        $this->assertNull(GregorianState::shared()->processId);
+    }
+
+    #[RequiresPhpExtension('fast_uuid')]
+    #[DataProvider('versionProvider')]
     public function testCreateThrowsWhenTheRandomSourceFailsAndKeepsNoClockSequence(int $version): void
     {
         $this->useFastUuid();
@@ -895,6 +995,43 @@ class GeneratesGregorianStringTest extends TestCase
             : substr($uuid, 0, 8) . substr($uuid, 9, 4) . substr($uuid, 15, 3);
 
         return (int) hexdec($hexadecimal);
+    }
+
+    /**
+     * Makes ini_get() return the value for each option given, and PHP's own
+     * value for any other option
+     *
+     * @param array<string, string | false> $values
+     */
+    private function iniValues(array $values): void
+    {
+        ReplacedFunctions::replace(
+            'ini_get',
+            static fn (string $option): string | false => array_key_exists($option, $values)
+                ? $values[$option]
+                : ini_get($option),
+        );
+    }
+
+    /**
+     * Makes this process look as if it cannot fork: no function of pcntl that
+     * forks, and no FFI
+     */
+    private function processCannotFork(): void
+    {
+        ReplacedFunctions::remove('pcntl_fork');
+        ReplacedFunctions::remove('pcntl_rfork');
+        ReplacedFunctions::remove('pcntl_forkx');
+        $this->iniValues(['ffi.enable' => false]);
+    }
+
+    /**
+     * Makes pcntl_fork() look as if it exists, so that the factories read the
+     * identifier of the process whatever PHP runs the tests
+     */
+    private function processMayFork(): void
+    {
+        ReplacedFunctions::replace('pcntl_fork', static fn (): never => throw new LogicException('Unexpected call'));
     }
 
     /**

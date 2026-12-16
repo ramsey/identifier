@@ -35,6 +35,7 @@ final class ReplacedFunctions
         'function_exists',
         'getmypid',
         'glob',
+        'ini_get',
         'is_readable',
         'microtime',
         'net_get_interfaces',

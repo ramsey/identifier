@@ -11,6 +11,12 @@ namespace Ramsey\Identifier\Uuid\Internal;
 
 use Ramsey\Test\Identifier\ReplacedFunctions;
 
+function extension_loaded(string $extension): bool
+{
+    /** @var bool */
+    return ReplacedFunctions::call('extension_loaded', $extension);
+}
+
 function function_exists(string $function): bool
 {
     return ReplacedFunctions::exists($function);
@@ -20,6 +26,12 @@ function getmypid(): int | false
 {
     /** @var int | false */
     return ReplacedFunctions::call('getmypid');
+}
+
+function ini_get(string $option): string | false
+{
+    /** @var string | false */
+    return ReplacedFunctions::call('ini_get', $option);
 }
 
 function microtime(bool $asFloat = false): float
