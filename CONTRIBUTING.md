@@ -195,7 +195,7 @@ After tagging, add a new, empty `## [Unreleased]` heading at the top and point i
 [unreleased]: https://github.com/ramsey/identifier/compare/1.1.0...HEAD
 ```
 
-[captainhook]: https://github.com/CaptainHookPhp/captainhook
+[captainhook]: https://github.com/captainhook-git/captainhook
 [code of conduct]: CODE_OF_CONDUCT.md
 [composer]: https://getcomposer.org
 [conventional commits]: https://www.conventionalcommits.org/
